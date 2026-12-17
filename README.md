@@ -240,13 +240,15 @@ Releases publish from GitHub Actions (`.github/workflows/release.yml`) when a ve
 
 A prerelease version such as `1.3.0-rc.0` (tag `v1.3.0-rc.0`) is published under the `next` dist-tag, so `npm install` keeps getting the latest stable version; install it with `npm install @gistplatform/messenger-js-sdk@next`.
 
-**One-time setup.** npm configures trusted publishing per package, so the first version is published by hand:
+**One-time setup.** npm configures trusted publishing per package, so the first version (1.0.0) was published by hand with `npm publish`. The rest has to happen in this order:
 
-1. In a PR, replace `(unreleased)` in the `## 1.0.0` heading of `CHANGELOG.md` with the release date, and merge it.
-2. From an up-to-date `main`: `npm ci && npm publish` (npm asks for your two-factor code).
-3. On npmjs.com, open the package's **Settings** page and add a trusted publisher for GitHub Actions with organization `gistplatform`, repository `messenger-js-sdk` and workflow `release.yml` (exact, case-sensitive). Allow `npm publish`.
-4. Under **Settings → Publishing access**, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working.
-5. Push the `v1.0.0` tag. The workflow sees 1.0.0 is already on npm, skips publishing and creates the GitHub release.
+1. **Wait until 1.0.0 is installable.** npm can hold a new package's first version for review; until it's released, the registry returns 404. `npm view @gistplatform/messenger-js-sdk version` prints `1.0.0` once it's out.
+2. **Then push the `v1.0.0` tag.** The workflow sees 1.0.0 on npm, skips publishing and creates the GitHub release. Pushed while npm still hides 1.0.0, the workflow would try to publish it again and fail.
+3. **Under Settings → Publishing access**, choose "Require two-factor authentication and disallow tokens". This can be done at any time, and trusted publishing keeps working.
+4. **Add the trusted publisher only when the next version is ready to release.** A new trusted publisher expires if it doesn't publish within 2 days, and the `v1.0.0` run doesn't count because it skips publishing.
+   - On the package's **Settings** page, add a trusted publisher for GitHub Actions with organization `gistplatform`, repository `messenger-js-sdk` and workflow `release.yml` (exact, case-sensitive).
+   - Turn on **Allow npm publish**. New trusted publishers allow only `npm stage publish` by default, and the workflow runs `npm publish`; without it, the publish step fails with a 403.
+   - Then push that version's tag within 2 days.
 
 ## License
 
