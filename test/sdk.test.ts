@@ -1,10 +1,15 @@
 type Sdk = typeof import("../src/index");
 type Call = [string, ...unknown[]];
-type FakeClient = Record<string, jest.Mock>;
+type FakeClient = Record<string, jest.Mock> & { emit: (event: string, detail?: unknown) => void };
 
 const WIDGET_METHODS = ["setAppId", "trackPageView", "identify", "track", "chat", "trigger", "on", "off"];
 
-const w = window as unknown as { gist?: unknown };
+const w = window as unknown as {
+  gist?: unknown;
+  __gistSdkState?: unknown;
+  gtIdentifyTime?: Date | null;
+  trackPageViewCalled?: boolean;
+};
 
 // A fresh copy of the SDK, so module state (loaded app id, last identity) doesn't leak between tests.
 const loadSdk = (): Sdk => {
@@ -21,12 +26,27 @@ const scripts = (): HTMLScriptElement[] => Array.from(document.querySelectorAll<
 
 // Does what the widget does when it boots: replaces window.gist with the real
 // client and replays the queued calls in order.
-const bootWidget = (): FakeClient => {
-  const queue = (w.gist as Call[] | undefined) ?? [];
-  const client: FakeClient = {};
+const makeClient = (): FakeClient => {
+  const handlers: Record<string, Array<(detail?: unknown) => void>> = {};
+  const client = {} as FakeClient;
   for (const method of WIDGET_METHODS) {
     client[method] = jest.fn(() => client);
   }
+  client.on.mockImplementation((event: string, handler: (detail?: unknown) => void) => {
+    (handlers[event] = handlers[event] ?? []).push(handler);
+    return client;
+  });
+  client.off.mockImplementation((event: string, handler?: unknown) => {
+    handlers[event] = (handlers[event] ?? []).filter((h) => handler !== undefined && h !== handler);
+    return client;
+  });
+  client.emit = (event, detail) => [...(handlers[event] ?? [])].forEach((h) => h(detail));
+  return client;
+};
+
+const bootWidget = (): FakeClient => {
+  const queue = (w.gist as Call[] | undefined) ?? [];
+  const client = makeClient();
   w.gist = client;
   for (const [method, ...args] of queue) {
     client[method](...args);
@@ -40,13 +60,18 @@ let warn: jest.SpyInstance;
 let error: jest.SpyInstance;
 
 beforeEach(() => {
+  jest.useFakeTimers();
   delete w.gist;
+  delete w.__gistSdkState;
+  delete w.gtIdentifyTime;
+  delete w.trackPageViewCalled;
   document.head.innerHTML = "";
   warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   error = jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -76,10 +101,12 @@ describe("Gist()", () => {
     expect(queuedCalls().filter(([method]) => method === "setAppId")).toHaveLength(1);
   });
 
-  it("identifies again when the visitor's traits change", () => {
+  it("identifies again when the visitor's traits change, after the widget's 3-second window", () => {
     const { Gist } = loadSdk();
     Gist(user);
     Gist({ ...user, name: "Jo Smith" });
+    expect(queuedCalls().filter(([method]) => method === "identify")).toHaveLength(1);
+    jest.advanceTimersByTime(3100);
 
     const identifies = queuedCalls().filter(([method]) => method === "identify");
     expect(identifies).toEqual([
@@ -143,6 +170,7 @@ describe("Gist()", () => {
 
     Gist({ ...user, name: "Jo Smith" });
     open();
+    jest.advanceTimersByTime(3100);
 
     expect(w.gist).toBe(client);
     expect(client.identify).toHaveBeenLastCalledWith(42, { email: "jo@example.com", name: "Jo Smith" });
@@ -167,9 +195,25 @@ describe("Gist()", () => {
     ]);
   });
 
+  it("warns when the install snippet loads another app_id", () => {
+    w.gist = [["setAppId", "snippet-app"], ["trackPageView"]];
+    const { Gist } = loadSdk();
+    Gist(user);
+
+    expect(scripts()).toHaveLength(0);
+    expect(warn.mock.calls[0][0]).toMatch(/already loads the Messenger for app_id "snippet-app"/);
+  });
+
+  it("shares its state with another copy of the SDK on the page", () => {
+    loadSdk().Gist(user);
+    loadSdk().Gist(user);
+
+    expect(scripts()).toHaveLength(1);
+    expect(queuedCalls().filter(([method]) => method === "identify")).toHaveLength(1);
+  });
+
   it("doesn't inject when the widget already booted from the install snippet", () => {
-    const client: FakeClient = {};
-    for (const method of WIDGET_METHODS) client[method] = jest.fn();
+    const client = makeClient();
     w.gist = client;
     const { Gist } = loadSdk();
     Gist(user);
@@ -196,6 +240,12 @@ describe("calls before the widget boots", () => {
     Gist({ app_id: "abc123" });
 
     expect(scripts()).toHaveLength(1);
+    expect(queuedCalls()).toEqual([
+      ["setAppId", "abc123"],
+      ["trackPageView"],
+      ["on", "gistChatReady", handler],
+      ["chat", "open"],
+    ]);
     const client = bootWidget();
     expect(client.on).toHaveBeenCalledWith("gistChatReady", handler);
     expect(client.chat).toHaveBeenCalledWith("open");
@@ -238,6 +288,7 @@ describe("methods", () => {
   });
 
   it("track and trackEvent send gist.track with properties", () => {
+    w.trackPageViewCalled = true;
     sdk.track("Signed up", { plan: "pro" });
     sdk.trackEvent("Clicked");
     expect(client.track).toHaveBeenNthCalledWith(1, "Signed up", { plan: "pro" });
@@ -252,16 +303,55 @@ describe("methods", () => {
 
   it("identify takes a user id and traits, or traits alone", () => {
     sdk.identify(5, { email: "a@example.com" });
+    jest.advanceTimersByTime(3100);
     sdk.identify({ email: "b@example.com", name: "B" });
+    jest.advanceTimersByTime(3100);
     expect(client.identify).toHaveBeenNthCalledWith(1, 5, { email: "a@example.com" });
     expect(client.identify).toHaveBeenNthCalledWith(2, { email: "b@example.com", name: "B" });
+  });
+
+  it("holds track until the visitor's session exists", () => {
+    sdk.track("Signed up", { plan: "pro" });
+    expect(client.track).not.toHaveBeenCalled();
+
+    w.trackPageViewCalled = true;
+    client.emit("gistReady");
+    client.emit("gistReady");
+    expect(client.track).toHaveBeenCalledTimes(1);
+    expect(client.track).toHaveBeenCalledWith("Signed up", { plan: "pro" });
   });
 
   it("shutdown lets the same visitor be identified again", () => {
     sdk.Gist(user);
     sdk.shutdown();
     sdk.Gist(user);
+    expect(client.identify).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(3100);
     expect(client.identify).toHaveBeenCalledTimes(2);
+  });
+
+  it("shutdown cancels an identify still waiting for the 3-second window", () => {
+    sdk.Gist(user);
+    sdk.Gist({ ...user, name: "Changed" });
+    sdk.shutdown();
+    jest.advanceTimersByTime(10000);
+    expect(client.identify).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends only the newest of several held identify calls", () => {
+    sdk.identify({ email: "a@example.com" });
+    sdk.identify({ email: "b@example.com" });
+    sdk.identify({ email: "c@example.com" });
+    jest.advanceTimersByTime(3100);
+    expect(client.identify.mock.calls).toEqual([[{ email: "a@example.com" }], [{ email: "c@example.com" }]]);
+  });
+
+  it("waits for the widget's own last identify", () => {
+    w.gtIdentifyTime = new Date(Date.now() - 1000);
+    sdk.identify({ email: "a@example.com" });
+    expect(client.identify).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(2100);
+    expect(client.identify).toHaveBeenCalledWith({ email: "a@example.com" });
   });
 
   it("a throwing widget method doesn't throw into the app", () => {

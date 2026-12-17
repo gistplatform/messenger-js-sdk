@@ -112,8 +112,8 @@ router.afterEach(() => trackPageView());
 - Every other key you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
 - If identity verification is on for your workspace, pass the HMAC your server computes as `user_hash`.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
-- The widget ignores an identify call made within 3 seconds of the previous one.
-- `Gist()` loads one workspace per page. Calling it with a different `app_id` logs a warning; reload the page to switch workspaces.
+- The widget ignores an identify call made within 3 seconds of the previous one, so the SDK holds a later call until then and sends only the newest. `shutdown()` cancels a held call.
+- `Gist()` loads one workspace per page. Calling it with a different `app_id` logs a warning; reload the page to switch workspaces. If the page also has the Gist install snippet, the SDK uses that widget instead of loading a second one (and warns if its app id differs).
 
 ```js
 import { shutdown } from "@gistplatform/messenger-js-sdk";
@@ -126,7 +126,7 @@ async function logOut() {
 
 ## Methods
 
-All functions are named exports. You can call them before the widget has finished loading (even before `Gist()`): calls are queued and run in order once the widget is ready.
+All functions are named exports. You can call them before the widget has finished loading (even before `Gist()`): calls are queued and run in order once the widget is ready. `track` calls are held until the visitor's session exists, because the widget ignores events before that.
 
 | Function | What it does |
 | --- | --- |
@@ -209,7 +209,7 @@ import type { GistOptions, GistEventName, GistEventMap, MessengerRoute, TriggerT
 - **`shutdown()` and `navigate()` now work.** They called methods the widget doesn't have and only logged a warning.
 - **Calling `Gist()` again after the widget loaded no longer throws** (`window.gist.push is not a function`), and the visitor is only identified again when their details change.
 - **Event subscriptions are no longer removed when the user presses Back.** Each helper returns an unsubscribe function; call it when your component unmounts.
-- **Calls made before the widget is ready are queued**, not dropped with a warning.
+- **Calls made before the widget is ready are queued**, not dropped with a warning. `track` waits for the visitor's session, and an identify within the widget's 3-second window is held instead of being ignored.
 - `Gist()` no longer identifies a visitor without an email, which the widget rejected.
 - `trackEvent(name, properties)` is now `track(name, properties)`; `trackEvent` stays as an alias.
 - New: `on`, `off`, `identify`, `onReady`, `onUnreadNewsChange`, `openNewConversation`, `openConversationList`, `openNewsItem`, the news item events, and exported types.

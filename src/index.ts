@@ -24,12 +24,35 @@ export type {
   Unsubscribe,
 } from "./types.js";
 
-// The app id the widget was loaded with; the widget can't switch workspaces
-// without a page load.
-let loadedAppId: string | undefined;
-// The last identity sent, so repeated Gist() calls (every render) don't
-// re-identify an unchanged visitor.
-let lastIdentity: string | undefined;
+// The widget drops an identify call made within 3 seconds of the previous one
+// (gtGist.prototype.identify), so the SDK holds a later one until then.
+const IDENTIFY_GAP_MS = 3100;
+
+interface SdkState {
+  // The app id the widget was loaded with; the widget can't switch workspaces
+  // without a page load.
+  appId?: string;
+  // The last identity sent, so repeated Gist() calls (every render) don't
+  // re-identify an unchanged visitor.
+  identity?: string;
+  // No identify goes to the widget before this time (ms).
+  identifyNotBefore: number;
+  pendingIdentify?: ReturnType<typeof setTimeout>;
+}
+
+// Kept on window, so two copies of the SDK on one page (an ESM and a CJS build,
+// or a re-evaluated module) share it.
+const STATE_KEY = "__gistSdkState";
+
+const state = (): SdkState => {
+  const w = window as unknown as Record<string, SdkState | undefined>;
+  let current = w[STATE_KEY];
+  if (!current) {
+    current = { identifyNotBefore: 0 };
+    w[STATE_KEY] = current;
+  }
+  return current;
+};
 
 const noop: Unsubscribe = () => {};
 
@@ -54,6 +77,8 @@ const call = (method: string, ...args: unknown[]): void => {
 
 const chatCommand = (command: string, ...args: unknown[]): void => call("chat", command, ...args);
 
+const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
+
 // A stable key for a visitor's identity: undefined traits are dropped and keys
 // sorted, so the same visitor gives the same key on every render.
 const identityKey = (userId: string | number | undefined, traits: GistUserTraits): string | undefined => {
@@ -70,17 +95,44 @@ const identityKey = (userId: string | number | undefined, traits: GistUserTraits
   }
 };
 
+// When the widget last ran an identify (it sets window.gtIdentifyTime), in ms.
+const widgetIdentifiedAt = (): number => {
+  const time = (window as unknown as { gtIdentifyTime?: { getTime?: () => number } | null }).gtIdentifyTime;
+  return time && typeof time.getTime === "function" ? time.getTime() : 0;
+};
+
+const cancelPendingIdentify = (current: SdkState): void => {
+  if (current.pendingIdentify !== undefined) {
+    clearTimeout(current.pendingIdentify);
+    current.pendingIdentify = undefined;
+  }
+};
+
+// Sends identify now, or once the widget's 3-second window has passed. Only the
+// newest held identify is sent.
 const sendIdentify = (userId: string | number | undefined, traits: GistUserTraits): void => {
+  if (!isBrowser()) {
+    return;
+  }
   if (typeof traits.email !== "string" || traits.email.trim() === "") {
     console.warn("[Gist] identify needs an email; the visitor stays anonymous.");
     return;
   }
-  lastIdentity = identityKey(userId, traits);
-  if (userId !== undefined && userId !== null && userId !== "") {
-    call("identify", userId, { ...traits });
-  } else {
-    call("identify", { ...traits });
-  }
+  const current = state();
+  current.identity = identityKey(userId, traits);
+  const args = hasValue(userId) ? [userId, { ...traits }] : [{ ...traits }];
+  cancelPendingIdentify(current);
+  const run = (): void => {
+    const wait = Math.max(current.identifyNotBefore, widgetIdentifiedAt() + IDENTIFY_GAP_MS) - Date.now();
+    if (wait > 0) {
+      current.pendingIdentify = setTimeout(run, wait);
+      return;
+    }
+    current.pendingIdentify = undefined;
+    current.identifyNotBefore = Date.now() + IDENTIFY_GAP_MS;
+    call("identify", ...args);
+  };
+  run();
 };
 
 /**
@@ -98,22 +150,22 @@ export const Gist = (options: GistOptions): void => {
   }
   const { app_id, user_id, ...traits } = options;
   const appId = app_id.trim();
-  if (loadedAppId === undefined) {
+  const current = state();
+  if (current.appId === undefined) {
     loadWidget(appId);
-    loadedAppId = appId;
-  } else if (loadedAppId !== appId) {
-    console.warn(`[Gist] The Messenger is already loaded for app_id "${loadedAppId}"; reload the page to switch to "${appId}".`);
+    current.appId = appId;
+  } else if (current.appId !== appId) {
+    console.warn(`[Gist] The Messenger is already loaded for app_id "${current.appId}"; reload the page to switch to "${appId}".`);
     return;
   }
-  const hasIdentity = (user_id !== undefined && user_id !== null && user_id !== "") || traits.email !== undefined;
-  if (!hasIdentity) {
+  if (!hasValue(user_id) && traits.email === undefined) {
     return; // An anonymous visitor.
   }
   const key = identityKey(user_id, traits);
-  if (key !== undefined && key === lastIdentity) {
+  if (key !== undefined && key === current.identity) {
     return;
   }
-  lastIdentity = key; // Also when sendIdentify only warns, so a re-render doesn't warn again.
+  current.identity = key; // Also when sendIdentify only warns, so a re-render doesn't warn again.
   sendIdentify(user_id, traits);
 };
 
@@ -133,8 +185,26 @@ export function identify(userIdOrTraits: string | number | GistUserTraits, trait
   }
 }
 
-/** Records a custom event for the visitor. */
-export const track = (eventName: string, properties?: Record<string, unknown>): void => call("track", eventName, properties ?? {});
+/**
+ * Records a custom event for the visitor. The widget ignores events until the
+ * visitor's session exists, so an earlier call is held until `gistReady`.
+ */
+export const track = (eventName: string, properties?: Record<string, unknown>): void => {
+  if (!isBrowser()) {
+    return;
+  }
+  const args = [eventName, properties ?? {}];
+  if ((window as unknown as { trackPageViewCalled?: boolean }).trackPageViewCalled === true) {
+    call("track", ...args);
+    return;
+  }
+  // The widget sets trackPageViewCalled before it emits gistReady.
+  const sendWhenReady = (): void => {
+    call("off", "gistReady", sendWhenReady);
+    call("track", ...args);
+  };
+  call("on", "gistReady", sendWhenReady);
+};
 
 /** @deprecated Use `track`. */
 export const trackEvent = track;
@@ -147,7 +217,14 @@ export const trackPageView = (): void => call("trackPageView");
  * cookies on this device. Call it when your user logs out.
  */
 export const shutdown = (): void => {
-  lastIdentity = undefined;
+  if (!isBrowser()) {
+    return;
+  }
+  const current = state();
+  cancelPendingIdentify(current);
+  current.identity = undefined;
+  // Give the widget's shutdown (new anonymous session) time before the next identify.
+  current.identifyNotBefore = Math.max(current.identifyNotBefore, Date.now() + IDENTIFY_GAP_MS);
   chatCommand("shutdown");
 };
 

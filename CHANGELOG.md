@@ -15,6 +15,7 @@ A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrad
 ### Added
 - Calls made before the widget is ready are queued and replayed in order.
 - `Gist()` identifies again only when the visitor's details change.
+- `track` waits for the visitor's session, and an identify within the widget's 3-second window is held and sent afterwards instead of being ignored.
 - `on`, `off`, `identify`, `track`, `onReady`, `onUnreadNewsChange`, `openNewConversation`, `openConversationList`, `openNewsItem`, and the news item events.
 - Every subscription returns an unsubscribe function.
 - Exported types, ES module and CommonJS builds, tests, CI.
