@@ -2,7 +2,7 @@
 
 ## 1.0.0 (unreleased)
 
-A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrading from 0.0.x](README.md#upgrading-from-00x).
+A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrading from 0.0.x](https://github.com/gistplatform/messenger-js-sdk#upgrading-from-00x).
 
 ### Fixed
 - Loads the production widget (`https://widget.getgist.com`) instead of the testing environment.
