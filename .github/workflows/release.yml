@@ -1,0 +1,96 @@
+name: Release
+
+# Publishes to npm when a version tag (v1.2.3, or v1.3.0-rc.0 for a prerelease)
+# is pushed. It authenticates with npm trusted publishing (OIDC): no npm token
+# is stored, and npm attaches a provenance attestation to the version.
+# Releasing is described in the README's "Releasing" section.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false # never cache in a release build
+
+      - name: Check the tag, version, branch and changelog
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match package.json version ${version}."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::${GITHUB_REF_NAME} isn't on main. Tag a commit on main."
+            exit 1
+          fi
+          if ! grep -qE "^## ${version//./\\.}( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## ${version}' section."
+            exit 1
+          fi
+          if grep -qE "^## ${version//./\\.} \(unreleased\)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md still marks ${version} as unreleased. Replace '(unreleased)' with the date."
+            exit 1
+          fi
+
+      - name: Check npm supports trusted publishing
+        run: |
+          npm_version="$(npm --version)"
+          node -e '
+            const [major, minor, patch] = process.argv[1].split(".").map(Number);
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+            if (!ok) { console.error(`npm ${process.argv[1]} is older than 11.5.1, which trusted publishing needs.`); process.exit(1); }
+          ' "${npm_version}"
+
+      - run: npm ci
+
+      # prepack runs `npm run verify` (typecheck, tests, build) before packing.
+      # A prerelease version (1.3.0-rc.0) goes to the `next` dist-tag, so
+      # `npm install` keeps getting the latest stable version. A version
+      # already on npm (the hand-published first one, or a re-run) is skipped.
+      - name: Publish to npm
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "${name}@${version}" version > /dev/null 2>&1; then
+            echo "${name}@${version} is already on npm; not publishing it again."
+            exit 0
+          fi
+          case "${version}" in
+            *-*) npm publish --tag next ;;
+            *) npm publish ;;
+          esac
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          awk -v heading="## ${version}" '
+            $0 == heading || index($0, heading " ") == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          prerelease=""
+          case "${version}" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes-file release-notes.md ${prerelease}

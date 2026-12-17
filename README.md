@@ -226,7 +226,27 @@ npm run build       # dist/esm and dist/cjs
 
 `src/loader.ts` loads the widget the same way the Gist install snippet does: a queue stub on `window.gist`, then the widget script. When the widget boots it replaces `window.gist` and replays the queue. `src/index.ts` is the public API.
 
-Publishing: bump `version` and `CHANGELOG.md`, then `npm publish` (`prepack` runs `npm run verify`).
+## Releasing
+
+Releases publish from GitHub Actions (`.github/workflows/release.yml`) when a version tag is pushed. npm trusted publishing authenticates the workflow, so no npm token is stored, and each version gets a provenance attestation linking it to its commit.
+
+1. In a PR, set `version` in `package.json` (`npm version <major|minor|patch> --no-git-tag-version`) and add a `## <version> (<date>)` section at the top of `CHANGELOG.md`. Merge it into `main`.
+2. Tag the merge commit and push the tag:
+   ```sh
+   git switch main && git pull
+   git tag v1.2.3 && git push origin v1.2.3
+   ```
+3. The workflow checks that the tag matches `package.json`, is on `main` and has a dated changelog section, runs `npm run verify`, publishes, and creates the GitHub release from the changelog section.
+
+A prerelease version such as `1.3.0-rc.0` (tag `v1.3.0-rc.0`) is published under the `next` dist-tag, so `npm install` keeps getting the latest stable version; install it with `npm install @gistplatform/messenger-js-sdk@next`.
+
+**One-time setup.** npm configures trusted publishing per package, so the first version is published by hand:
+
+1. In a PR, replace `(unreleased)` in the `## 1.0.0` heading of `CHANGELOG.md` with the release date, and merge it.
+2. From an up-to-date `main`: `npm ci && npm publish` (npm asks for your two-factor code).
+3. On npmjs.com, open the package's **Settings** page and add a trusted publisher for GitHub Actions with organization `gistplatform`, repository `messenger-js-sdk` and workflow `release.yml` (exact, case-sensitive). Allow `npm publish`.
+4. Under **Settings → Publishing access**, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working.
+5. Push the `v1.0.0` tag. The workflow sees 1.0.0 is already on npm, skips publishing and creates the GitHub release.
 
 ## License
 
