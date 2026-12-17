@@ -1,575 +1,233 @@
-# Welcome to @gistplatform/messenger-js-sdk 👋
+# @gistplatform/messenger-js-sdk
 
-> JS wrapper for easy use of our Messenger Client API on various commonly used web frameworks
+Load and control the [Gist](https://getgist.com/) Messenger from React, Next.js, Angular, Vue, Ember or any other web app.
 
-### 🏠 [Website](https://getgist.com/)
+The SDK wraps the [Messenger JavaScript API](https://developers.getgist.com/) (`window.gist`) with typed functions. It loads the widget once, queues calls made before the widget is ready, is safe to call on every render, and does nothing during server-side rendering.
 
-### 📚 [Developer Docs](https://developers.getgist.com/)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Identifying users](#identifying-users)
+- [Methods](#methods)
+- [Events](#events)
+- [TypeScript](#typescript)
+- [Upgrading from 0.0.x](#upgrading-from-00x)
+- [Development](#development)
 
----
-
-### 📂 Table of Contents
-
-- [Installation](#installation)
-  - [React](#react)
-  - [Angular](#angular)
-  - [Vue](#vue)
-  - [Ember](#ember)
-- [Common methods](#methods)
-- [Common Events](#events)
-
-## Installation
+## Install
 
 ```sh
-$ npm install @gistplatform/messenger-js-sdk
+npm install @gistplatform/messenger-js-sdk
 ```
 
-or
+The SDK has no runtime dependencies and ships ES module and CommonJS builds with type declarations.
 
-```sh
-yarn add @gistplatform/messenger-js-sdk
-```
+## Quick start
 
-### React
+Call `Gist()` with your workspace's app id (the id in `gist.setAppId("...")` in your Gist install code) once the page is in the browser. Pass the logged-in user's details to identify them; leave them out for anonymous visitors.
 
-- Import the package on every page that should display the messenger or on a common component used by them.
-
-```javascript
+```js
 import Gist from "@gistplatform/messenger-js-sdk";
+
+Gist({
+  app_id: "YOUR_APP_ID",
+  user_id: user.id,
+  email: user.email,
+  name: user.name,
+});
 ```
 
-**If you have a React Remix project**, please install Gist via the named export like this:
-```javascript
-import { Gist } from "@gistplatform/messenger-js-sdk";
-```
+`Gist()` can be called again on every render or route change. The widget script is added once, and the visitor is identified again only when their details change.
 
-- Then call the imported function in the component render cycle with the correct parameters.
-  **This must be done on the client's side.**
+### React and Next.js
 
-```javascript
-// ...
-export default MyPage = () => {
-  Gist({
-    app_id: constants.gist_app_id,
-    user_id: user.id,
-    name: user.name,
-    email: user.email,
-    created_at: user.createdAt,
-  });
-  // ...
-};
-```
+```jsx
+import { useEffect } from "react";
+import Gist, { shutdown } from "@gistplatform/messenger-js-sdk";
 
-The package keeps track of any instances needed internally, therefore re-renders due to DOM changes won't trigger re-boot of the messenger.
+export function GistMessenger({ user }) {
+  useEffect(() => {
+    Gist({ app_id: "YOUR_APP_ID", user_id: user?.id, email: user?.email, name: user?.name });
+  }, [user]);
 
-### Angular
-
-- Import the package on every page that should display the messenger or on a common component used by them.
-
-```javascript
-import Gist from "@gistplatform/messenger-js-sdk";
-```
-
-- Then call the imported function in the component render cycle with the correct parameters.
-
-```javascript
-// ...
-export class MyPage {
-  constructor() {
-    Gist({
-      app_id: constants.gist_app_id,
-      user_id: user.id,
-      name: user.name,
-      email: user.email,
-      created_at: user.createdAt,
-    });
-  }
-  // ...
+  return null;
 }
 ```
 
-The package keeps track of any instances needed internally, therefore re-renders due to DOM changes won't trigger re-boot of the messenger.
+Render it once near the root of the app. In the Next.js App Router, put it in a file marked `"use client"`. During server-side rendering every SDK function is a no-op, so importing the SDK on the server is safe.
+
+### Angular
+
+```ts
+import Gist from "@gistplatform/messenger-js-sdk";
+
+@Component({ selector: "app-root", templateUrl: "./app.component.html" })
+export class AppComponent implements OnInit {
+  ngOnInit() {
+    Gist({ app_id: "YOUR_APP_ID", user_id: user.id, email: user.email, name: user.name });
+  }
+}
+```
 
 ### Vue
 
-- Simply import the package and call the function on every page that should display the messenger or on a common component used by them.
-
-```javascript
+```vue
 <script setup>
+import { onMounted } from "vue";
 import Gist from "@gistplatform/messenger-js-sdk";
-Gist({
-  app_id: constants.gist_app_id,
-  user_id: user.id,
-  name: user.name,
-  email: user.email,
-  created_at: user.createdAt,
+
+onMounted(() => {
+  Gist({ app_id: "YOUR_APP_ID", user_id: user.id, email: user.email, name: user.name });
 });
 </script>
 ```
 
 ### Ember
 
-- Simply import the package and call the function on every page that should display the messenger or on a common component used by them.
+Call `Gist()` from the application route (or any route that should show the Messenger):
 
-```javascript
+```js
+import Route from "@ember/routing/route";
 import Gist from "@gistplatform/messenger-js-sdk";
-Gist({
-  app_id: constants.gist_app_id,
-  user_id: user.id,
-  name: user.name,
-  email: user.email,
-  created_at: user.createdAt,
-});
+
+export default class ApplicationRoute extends Route {
+  activate() {
+    Gist({ app_id: "YOUR_APP_ID", user_id: user.id, email: user.email, name: user.name });
+  }
+}
 ```
 
-- If you want the messenger on the every page, it is possible by doing this call on the Application level.
+### Single-page apps
+
+`Gist()` records the first page view. Call `trackPageView()` after each client-side route change so Gist records the new page too:
+
+```js
+import { trackPageView } from "@gistplatform/messenger-js-sdk";
+
+router.afterEach(() => trackPageView());
+```
+
+## Identifying users
+
+- `email` is required to identify a user. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
+- Every other key you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
+- If identity verification is on for your workspace, pass the HMAC your server computes as `user_hash`.
+- **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
+- The widget ignores an identify call made within 3 seconds of the previous one, so the SDK holds a later call until then and sends only the newest. `shutdown()` cancels a held call.
+- `Gist()` loads one workspace per page. Calling it with a different `app_id` logs a warning; reload the page to switch workspaces. If the page also has the Gist install snippet, the SDK uses that widget instead of loading a second one (and warns if its app id differs).
+
+```js
+import { shutdown } from "@gistplatform/messenger-js-sdk";
+
+async function logOut() {
+  await api.logOut();
+  shutdown();
+}
+```
 
 ## Methods
 
-All methods described below can only be called **after calling the initialization method `Gist({...})`**.
+All functions are named exports. You can call them before the widget has finished loading (even before `Gist()`): calls are queued and run in order once the widget is ready. `track` calls are held until the visitor's session exists, because the widget ignores events before that.
 
-### `hide`
+| Function | What it does |
+| --- | --- |
+| `Gist(options)` | Loads the Messenger and identifies the user. Also the default export. |
+| `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. `traits.email` is required. Prefer passing the user to `Gist()`, which skips repeat calls. |
+| `track(eventName, properties?)` | Records a custom event. `trackEvent` is an alias. |
+| `trackPageView()` | Records a page view; call it on client-side route changes. |
+| `shutdown()` | Logs the visitor out of the Messenger (see above). |
+| `open()` / `close()` | Opens or closes the Messenger panel. |
+| `show()` / `hide()` | Shows or hides the whole Messenger, launcher included. |
+| `showLauncher()` / `hideLauncher()` | Shows or hides only the launcher button. |
+| `chat("standard" \| "sidebar")` | Switches the Messenger layout. |
+| `navigate(route, text?)` | Opens a screen: `"home"`, `"conversations"`, `"newConversation"` (with `text` prefilled in the composer) or `"articles"` (`"articles?q=search terms"` searches). |
+| `openNewConversation(text?)` | Opens the new-conversation screen with `text` prefilled. |
+| `openConversationList()` | Opens the visitor's conversation list. |
+| `openArticle(articleId, layout?)` | Opens a help center article in the Messenger, or in the sidebar with `"sidebar"`. Opens the Messenger if it is closed. |
+| `openNewsItem(newsItemId)` | Opens a news item in the Messenger. |
+| `trigger(type, id)` | Shows an outbound message: `"survey"`, `"form"`, `"chat"`, `"post"`, `"bot"`, `"tour"` or `"tooltip"`. The id is in the message editor's URL in Gist. |
 
-```JavaScript
-import { hide } from '@gistplatform/messenger-js-sdk';
-// ...
-hide()
+```js
+import { open, navigate, trigger } from "@gistplatform/messenger-js-sdk";
+
+open();
+navigate("newConversation", "I need help with my invoice");
+trigger("survey", 1234);
 ```
-
-You can hide the Gist Messenger widget using the hide() method. This method is useful if you want to hide the chat messenger by default on a page and only display it when an event is triggered by your users, such as clicking a link or a button.
-
----
-
-### `show`
-
-```JavaScript
-import { show } from '@gistplatform/messenger-js-sdk';
-// ...
-show()
-```
-
-To display the Messenger widget on a specific page, you can use the show() method. Typically, it's called after Messenger is hidden using hide() method that allows you to show Messenger only on specific pages of your website, such as your app or member login area.
----
-
-### `open`
-
-```JavaScript
-import { open } from '@gistplatform/messenger-js-sdk';
-// ...
-open()
-```
-
-You can open the Gist Messenger widget to the last screen the user was on if it is currently closed.
----
-
-### `close`
-
-```JavaScript
-import { close } from '@gistplatform/messenger-js-sdk';
-// ...
-close()
-```
-
-You can close the Messenger widget if it is currently open.
----
-
-### `showLauncher`
-
-```JavaScript
-import { showLauncher } from '@gistplatform/messenger-js-sdk';
-// ...
-showLauncher()
-```
-
-The Messenger Launcher is a small icon that users can click to open the Messenger widget. It will not affect the main Messenger panel.
----
-
-### `hideLauncher`
-
-```JavaScript
-import { hideLauncher } from '@gistplatform/messenger-js-sdk';
-// ...
-hideLauncher()
-```
-
-If the Messenger Launcher is currently visible, you can hide it. It will not affect the main Messenger panel.
----
-
-### `chat`
-
-```JavaScript
-import { chat } from '@gistplatform/messenger-js-sdk';
-// ...
-chat("sidebar");
-```
-You can change the layout of the Messenger widget using the `chat()` method. The available options are `"sidebar"` and `"standard"`.
----
-
-
-### `shutdown`
-
-```JavaScript
-import { shutdown } from '@gistplatform/messenger-js-sdk';
-// ...
-shutdown()
-```
-
-If you're using the identify method to track your logged-in users, you should call the Gist shutdown method to clear the users' conversations and identity when they log out of your application. This ensures the next person using the computer doesn't see any previous history.
-
-**Deleting cookies**
-
-If you need to delete cookies created by the Messenger but are unable to use this method (e.g. because our JavaScript hasn’t been loaded), all cookies are prefixed with gist- and are created on your domain.
----
-
-### `onUnreadCountChange`
-
-```JavaScript
-import { onUnreadCountChange } from '@gistplatform/messenger-js-sdk';
-// ...
-onUnreadCountChange(function(e) {
-  console.log(window.gistUnreadCount); // prints out the unread message count
-});
-```
-
-The onUnreadCountChange event is triggered when a new incoming message arrives, and the unread messages count changes for the visitor. You can register a function that will be called immediately whenever the current number of unread messages changes.
-
-
-You can use the window.gistUnreadCount variable to update your custom unread counter or badge.
----
-
-### `navigate`
-
-```JavaScript
-import { navigate } from '@gistplatform/messenger-js-sdk';
-// ...
-navigate("home"); // Welcome screen
-navigate("conversations"); // Previous Conversations screen
-navigate("newConversation"); // Message screen
-navigate("newConversation", "insert text"); // Message screen
-navigate("articles"); // Search screen
-navigate("articles?q=insert-test-here"); // Search screen
-```
-
-You can programmatically switch to specific screens within Messenger using the available routes.
----
-
-### `trigger`
-
-```JavaScript
-import { trigger } from '@gistplatform/messenger-js-sdk';
-// ...
-trigger('survey', SURVEY_ID); // Trigger Survey
-trigger('form', FORM_ID); // Trigger Form
-trigger('chat', CHAT_ID); // Trigger Chat
-trigger('post', POST_ID); // Trigger Post
-trigger('bot', BOT_ID); // Trigger Bot
-trigger('tour', TOUR_ID); // Trigger Tour
-```
-
-You can trigger any of the outbound messages, such as Surveys, Forms, Chat, Post and Bot messages, when your visitors click a link using the Trigger API.
-
-Replace SURVEY_ID, FORM_ID, CHAT_ID, POST_ID, BOT_ID and TOUR_ID from above with the ID of the messages. You can find them within the URL on the editor page when you open it in your workspace.
----
-
-### `openArticle`
-
-```JavaScript
-import { chat } from '@gistplatform/messenger-js-sdk';
-// ...
-openArticle('ARTICLE_ID'); // Open Article in Messenger
-openArticle('ARTICLE_ID', 'sidebar'); // Open Article in a sidebar
-```
-
-You can use the chat('article') method to open the Article within Messenger or in a sidebar. This is helpful when your trigger is something other than a link or a button or when you’d like the article to show up automatically using your own custom logic.
-
-Note: If the Messenger is closed when this method is called, it will also open the Messenger automatically.
----
 
 ## Events
 
-### `onChatReady`
+Subscribe with `on(event, handler)` or one of the helpers below. Each returns a function that removes the subscription, so you can clean up in a React effect:
 
-```JavaScript
-import { onChatReady } from '@gistplatform/messenger-js-sdk';
-// ...
-onChatReady(function(e) {
-  // your code goes here
-});
+```jsx
+import { onUnreadCountChange } from "@gistplatform/messenger-js-sdk";
+
+useEffect(() => onUnreadCountChange(({ count }) => setUnread(count)), []);
 ```
 
-The ready event indicates that Gist Messenger is ready for use.
+`off(event, handler)` removes a handler; `off(event)` removes every handler for the event. Subscriptions stay until you remove them, across route changes. `onReady` and `onChatReady` also run for handlers added after the event fired.
 
----
+| Helper | Event | Payload |
+| --- | --- | --- |
+| `onReady` | `gistReady` | none. The widget has loaded. |
+| `onChatReady` | `gistChatReady` | none. The Messenger is ready to use. |
+| `onUnreadCountChange` | `onGistUnreadCountChange` | `{ count }`. Also kept in `window.gistUnreadCount`. |
+| `onUnreadNewsChange` | `gistHasUnreadNewsUpdated` | `{ hasUnreadNews }` |
+| `onMessengerOpened` / `onMessengerClosed` | `messenger:opened` / `messenger:closed` | none |
+| `onConversationStarted` / `onConversationOpened` | `conversation:started` / `conversation:opened` | `{ conversationId }` |
+| `onConversationFeedback` | `conversation:feedback` | `{ conversationId, rating }` |
+| `onMessageSent` / `onMessageReceived` | `message:sent` / `message:received` | `{ conversationId, message }` |
+| `onEmailCaptured` | `email:captured` | `{ email }` |
+| `onGDPRClicked` | `gdpr:clicked` | `{ accepted, email, visitorId }` |
+| `onMeetingRequested` | `meeting:requested` | `{ conversationId }` |
+| `onMeetingBooked` | `meeting:booked` | `{ conversationId, meeting }` |
+| `onTriggeredMessageFired` / `Clicked` / `Dismissed` | `triggeredMessage:fired` / `clicked` / `dismissed` | `{ conversationId, message, ... }` |
+| `onChatbotFired` | `chatbot:fired` | `{ conversationId, assistantId }` |
+| `onChatbotButtonClicked` | `chatbot:buttonClicked` | `{ conversationId, buttonText, buttonId, ... }` |
+| `onArticleViewed` | `article:viewed` | `{ articleId, articleTitle, articleURL, authorId }` |
+| `onArticleSearched` | `article:searched` | `{ searchTerm, resultsCount }` |
+| `onArticleFeedback` | `article:feedback` | `{ articleId, rating }` |
+| `onNewsItemViewed` | `newsItem:viewed` | `{ newsItemId }` |
+| `onNewsItemFeedback` | `newsItem:feedback` | `{ newsItemId, ... }` |
+| `onNewsItemLinkClicked` | `newsItem:linkClicked` | `{ newsItemId, url }` |
 
-## Messenger Events
+## TypeScript
 
-If you want to listen for the Messenger window opening or closing to perform any event or visual updates on your site, you can use the onMessengerOpened and onMessengerClosed events.
+Types are included. The useful ones:
 
-### `onMessengerOpened`
-
-```JavaScript
-import { onMessengerOpened } from '@gistplatform/messenger-js-sdk';
-// ...
-onMessengerOpened(function(e) {
-  // your code goes here
-});
+```ts
+import type { GistOptions, GistEventName, GistEventMap, MessengerRoute, TriggerType } from "@gistplatform/messenger-js-sdk";
 ```
 
-### `onMessengerClosed`
+`on` is typed by event name, so `on("onGistUnreadCountChange", ({ count }) => ...)` knows `count` is a number.
 
-```JavaScript
-import { onMessengerClosed } from '@gistplatform/messenger-js-sdk';
-// ...
-onMessengerClosed(function(e) {
-  // your code goes here
-});
+## Upgrading from 0.0.x
+
+1.0 fixes several functions that never worked and changes a few behaviours:
+
+- **The SDK loads the production widget** (`https://widget.getgist.com`). 0.0.x loaded the testing environment.
+- **`onChatReady` and `onUnreadCountChange` now fire.** They listened for event names the widget never sends. `onUnreadCountChange` now gets `{ count }`.
+- **`shutdown()` and `navigate()` now work.** They called methods the widget doesn't have and only logged a warning.
+- **Calling `Gist()` again after the widget loaded no longer throws** (`window.gist.push is not a function`), and the visitor is only identified again when their details change.
+- **Event subscriptions are no longer removed when the user presses Back.** Each helper returns an unsubscribe function; call it when your component unmounts.
+- **Calls made before the widget is ready are queued**, not dropped with a warning. `track` waits for the visitor's session, and an identify within the widget's 3-second window is held instead of being ignored.
+- `Gist()` no longer identifies a visitor without an email, which the widget rejected.
+- `trackEvent(name, properties)` is now `track(name, properties)`; `trackEvent` stays as an alias.
+- New: `on`, `off`, `identify`, `onReady`, `onUnreadNewsChange`, `openNewConversation`, `openConversationList`, `openNewsItem`, the news item events, and exported types.
+- The SDK no longer declares `window.gist` and `window.gistSettings` globally, so it can't clash with your own declarations.
+
+## Development
+
+```sh
+npm install
+npm run verify      # typecheck, tests, build
+npm test            # Jest (jsdom), test/
+npm run build       # dist/esm and dist/cjs
 ```
 
----
+`src/loader.ts` loads the widget the same way the Gist install snippet does: a queue stub on `window.gist`, then the widget script. When the widget boots it replaces `window.gist` and replays the queue. `src/index.ts` is the public API.
 
-## Conversation Events
+Publishing: bump `version` and `CHANGELOG.md`, then `npm publish` (`prepack` runs `npm run verify`).
 
-### `onConversationStarted`
+## License
 
-```JavaScript
-import { onConversationStarted } from '@gistplatform/messenger-js-sdk';
-// ...
-onConversationStarted(function(e) {
-  // your code goes here
-});
-```
-
-The onConversationStarted event fires when the user starts a new chat conversation in Messenger.
-
-### `onConversationOpened`
-
-```JavaScript
-import { onConversationOpened } from '@gistplatform/messenger-js-sdk';
-// ...
-onConversationOpened(function(e) {
-  // your code goes here
-});
-```
-
-The onConversationOpened event is triggered when the user selects a conversation from their history in the Messenger.
-
-### `onConversationFeedback`
-
-```JavaScript
-import { onConversationFeedback } from '@gistplatform/messenger-js-sdk';
-// ...
-onConversationFeedback(function(e) {
-  // your code goes here
-});
-```
-
-The onConversationFeedback event is triggered when the user submits their feedback on a conversation they had with your team. This event passes the conversationId and rating object as payload.
-
----
-
-## Message Events
-
-### `onMessageSent`
-
-```JavaScript
-import { onMessageSent } from '@gistplatform/messenger-js-sdk';
-// ...
-onMessageSent(function(e) {
-  // your code goes here
-});
-```
-
-The onMessageSent event fires when the user replies to a conversation.
-
-### `onMessageReceived`
-
-```JavaScript
-import { onMessageReceived } from '@gistplatform/messenger-js-sdk';
-// ...
-onMessageReceived(function(e) {
-  // your code goes here
-});
-```
-
-The onMessageReceived event fires when the user receives a reply to a conversation from a teammate.
-
-Both these conversation events pass the conversationId and message as payload.
-
----
-
-## Email Captured
-
-### `onEmailCaptured`
-
-```JavaScript
-import { onEmailCaptured } from '@gistplatform/messenger-js-sdk';
-// ...
-onEmailCaptured(function(e) {
-  // your code goes here
-});
-```
-
-The onEmailCaptured event fires when the user enters their email address in the Messenger.
-
----
-
-## GDPR consent
-
-### `onGDPRClicked`
-
-```JavaScript
-import { onGDPRClicked } from '@gistplatform/messenger-js-sdk';
-// ...
-onGDPRClicked(function(e) {
-  // your code goes here
-});
-```
-
-The onGDPRClicked event fires when the user clicks on the yes or no consent buttons as part of the form prior to starting a conversation. This event passes the email, accepted and visitorId as a payload.
-
----
-
-## Meeting Events
-
-### `onMeetingRequested`
-
-```JavaScript
-import { onMeetingRequested } from '@gistplatform/messenger-js-sdk';
-// ...
-onMeetingRequested(function(e) {
-  // your code goes here
-});
-```
-
-The onMeetingRequested event fires when a meeting request has been pushed to a conversation when a bot flow triggers it or when a member of your team shares a calendar to a conversation.
-
-This event passes the conversationId as payload.
-
-### `onMeetingBooked`
-
-```JavaScript
-import { onMeetingBooked } from '@gistplatform/messenger-js-sdk';
-// ...
-onMeetingBooked(function(e) {
-  // your code goes here
-});
-```
-
-The onMeetingBooked event fires when the user books a meeting with a member of your team.
-
-This event passes the conversationId as payload.
-
----
-
-## In-App Message Events
-
-### `onTriggeredMessageFired`
-
-```JavaScript
-import { onTriggeredMessageFired } from '@gistplatform/messenger-js-sdk';
-// ...
-onTriggeredMessageFired(function(e) {
-  // your code goes here
-});
-```
-
-The onTriggeredMessageFired event is triggered when the in-app message is shown to your visitor.
-
-### `onTriggeredMessageClicked`
-
-```JavaScript
-import { onTriggeredMessageClicked } from '@gistplatform/messenger-js-sdk';
-// ...
-onTriggeredMessageClicked(function(e) {
-  // your code goes here
-});
-```
-
-The onTriggeredMessageClicked event is triggered when the user interacts with an in-app message by clicking on the message.
-
-### `onTriggeredMessageDismissed`
-
-```JavaScript
-import { onTriggeredMessageDismissed } from '@gistplatform/messenger-js-sdk';
-// ...
-onTriggeredMessageDismissed(function(e) {
-  // your code goes here
-});
-```
-
-The onTriggeredMessageDismissed event is triggered when the in-app message is closed by your visitor by clicking on the close button next to the message.
-
-These in-app message events pass the conversationId, message and assistantId as payload.
-
----
-
-## Chatbot Events
-
-### `onChatbotFired`
-
-```JavaScript
-import { onChatbotFired } from '@gistplatform/messenger-js-sdk';
-// ...
-onChatbotFired(function(e) {
-  // your code goes here
-});
-```
-
-The onChatbotFired event is triggered when the welcome message of the chatbot is shown to your visitor.
-
-### `onChatbotButtonClicked`
-
-```JavaScript
-import { onChatbotButtonClicked } from '@gistplatform/messenger-js-sdk';
-// ...
-onChatbotButtonClicked(function(e) {
-  // your code goes here
-});
-```
-
-The onChatbotButtonClicked event fires when the user clicks on a button in chat as a response to a bot question.
-
-These bot events pass the conversationId, buttonText, buttonId, questionId and createdAt as payload.
-
----
-
-## Article Events
-
-### `onArticleViewed`
-
-```JavaScript
-import { onArticleViewed } from '@gistplatform/messenger-js-sdk';
-// ...
-// Triggers when an article has been viewed
-onArticleViewed(function(e) {
-  // your code goes here
-});
-```
-
-The onArticleViewed event is triggered when a user views an article within Messenger. This event passes articleId, articleTitle, articleUrl and authorId as payload.
-
-### `onArticleSearched`
-
-```JavaScript
-import { onArticleSearched } from '@gistplatform/messenger-js-sdk';
-// ...
-// Triggers when an article has been searched
-onArticleSearched(function(e) {
-  // your code goes here
-});
-```
-The onArticleSearched event is triggered when a user searches for an article in the Messenger. This event passes searchTerm and resultsCount as payload.
-
-### `onArticleFeedback`
-
-```JavaScript
-import { onArticleFeedback } from '@gistplatform/messenger-js-sdk';
-// ...
-// Triggers when feedback has been left for an article
-onArticleFeedback(function(e) {
-  // your code goes here
-});
-```
-
-The onArticleFeedback event is triggered when a visitor leaves feedback on any article. This event passes articleId and rating object as payload.
----
+MIT

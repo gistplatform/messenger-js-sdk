@@ -1,0 +1,29 @@
+# Changelog
+
+## 1.0.0 (unreleased)
+
+A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrading from 0.0.x](README.md#upgrading-from-00x).
+
+### Fixed
+- Loads the production widget (`https://widget.getgist.com`) instead of the testing environment.
+- `onChatReady` and `onUnreadCountChange` listen for the events the widget sends (`gistChatReady`, `onGistUnreadCountChange`).
+- `shutdown()` and `navigate()` send `gist.chat('shutdown')` and `gist.chat('navigate', …)`.
+- Calling `Gist()` after the widget loaded no longer overwrites the widget's methods and throws.
+- Event subscriptions are no longer removed on the browser's Back button.
+- A visitor without an email is no longer sent to `identify`, which the widget rejected.
+
+### Added
+- Calls made before the widget is ready are queued and replayed in order.
+- `Gist()` identifies again only when the visitor's details change.
+- `track` waits for the visitor's session, and an identify within the widget's 3-second window is held and sent afterwards instead of being ignored.
+- `on`, `off`, `identify`, `track`, `onReady`, `onUnreadNewsChange`, `openNewConversation`, `openConversationList`, `openNewsItem`, and the news item events.
+- Every subscription returns an unsubscribe function.
+- Exported types, ES module and CommonJS builds, tests, CI.
+
+### Changed
+- `trackEvent` is an alias of `track(name, properties)`.
+- The package no longer augments the global `Window` type.
+
+## 0.0.161
+
+The last version of the original SDK.
