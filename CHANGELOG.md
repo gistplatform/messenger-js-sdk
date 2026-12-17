@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-18)
 
 A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrading from 0.0.x](https://github.com/gistplatform/messenger-js-sdk#upgrading-from-00x).
 
