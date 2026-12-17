@@ -244,7 +244,7 @@ A prerelease version such as `1.3.0-rc.0` (tag `v1.3.0-rc.0`) is published under
 
 1. In a PR, replace `(unreleased)` in the `## 1.0.0` heading of `CHANGELOG.md` with the release date, and merge it.
 2. From an up-to-date `main`: `npm ci && npm publish` (npm asks for your two-factor code).
-3. On npmjs.com, open the package's **Settings** page and add a trusted publisher for GitHub Actions, and enter organization `gistplatform`, repository `messenger-js-sdk` and workflow `release.yml` (exact, case-sensitive). Allow `npm publish`.
+3. On npmjs.com, open the package's **Settings** page and add a trusted publisher for GitHub Actions with organization `gistplatform`, repository `messenger-js-sdk` and workflow `release.yml` (exact, case-sensitive). Allow `npm publish`.
 4. Under **Settings → Publishing access**, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working.
 5. Push the `v1.0.0` tag. The workflow sees 1.0.0 is already on npm, skips publishing and creates the GitHub release.
 
