@@ -1,0 +1,93 @@
+// Loads the Gist widget the same way the install snippet does
+// (convertfox-ui index.html): a queue stub on window.gist, the widget script,
+// then setAppId and trackPageView. When the widget boots it replaces
+// window.gist with the real client and replays the queued calls in order, so
+// every SDK call made before that is kept, not dropped.
+
+export const WIDGET_URL = "https://widget.getgist.com";
+export const SCRIPT_ID = "_gist_npm_loader";
+
+// Methods the stub queues. The widget replays a queued call to any method it
+// has, so this is the public surface the SDK uses, not only the four the
+// install snippet stubs.
+const QUEUED_METHODS = ["setAppId", "trackPageView", "identify", "track", "chat", "trigger", "on", "off"] as const;
+
+const STUB_MARKER = "__gistSdkStub";
+
+type GistMethod = (...args: unknown[]) => unknown;
+
+/** `window.gist`: the queue stub before the widget boots, the widget's client after. */
+export type GistClient = { [method: string]: GistMethod | unknown };
+
+type GistWindow = Window & { gist?: GistClient };
+
+export const isBrowser = (): boolean => typeof window !== "undefined" && typeof document !== "undefined";
+
+const gistWindow = (): GistWindow => window as GistWindow;
+
+/** The widget's client, or the queue stub, or undefined. */
+export const getClient = (): GistClient | undefined => (isBrowser() ? gistWindow().gist : undefined);
+
+/**
+ * Makes sure window.gist takes every SDK call: creates the queue stub when there
+ * is none, and adds any missing queued method to a stub made by the install
+ * snippet. Leaves a booted widget alone.
+ */
+export const ensureClient = (): GistClient => {
+  const w = gistWindow();
+  let client = w.gist;
+  if (client === undefined || client === null) {
+    const queue: unknown[] & GistClient = [] as unknown as unknown[] & GistClient;
+    Object.defineProperty(queue, STUB_MARKER, { value: true });
+    client = queue;
+    w.gist = client;
+  }
+  if (Array.isArray(client)) {
+    const queue = client as unknown[] & GistClient;
+    for (const method of QUEUED_METHODS) {
+      if (typeof queue[method] !== "function") {
+        queue[method] = (...args: unknown[]) => {
+          queue.push([method, ...args]);
+          return queue;
+        };
+      }
+    }
+  }
+  return client;
+};
+
+/**
+ * Whether this SDK should inject the widget: only when nothing else on the page
+ * has set up window.gist (the install snippet, or an earlier load) and our
+ * script tag isn't there yet.
+ */
+const shouldInjectWidget = (): boolean => {
+  if (document.getElementById(SCRIPT_ID)) {
+    return false;
+  }
+  const client = gistWindow().gist;
+  return client === undefined || client === null || (Array.isArray(client) && (client as GistClient)[STUB_MARKER] === true);
+};
+
+/**
+ * Loads the widget for appId. Returns false when the page already loads Gist by
+ * other means; queued calls still reach that widget.
+ */
+export const loadWidget = (appId: string): boolean => {
+  const inject = shouldInjectWidget();
+  const client = ensureClient();
+  if (!inject) {
+    return false;
+  }
+  const script = document.createElement("script");
+  script.id = SCRIPT_ID;
+  script.src = WIDGET_URL;
+  script.async = true;
+  script.addEventListener("error", () => {
+    console.warn(`[Gist] The Messenger script failed to load from ${WIDGET_URL} (blocked or offline). Calls stay queued.`);
+  });
+  (document.head || document.getElementsByTagName("head")[0] || document.documentElement).appendChild(script);
+  (client.setAppId as GistMethod)(appId);
+  (client.trackPageView as GistMethod)();
+  return true;
+};
