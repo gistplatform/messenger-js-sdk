@@ -10,10 +10,44 @@ export interface GistUserTraits {
   [trait: string]: unknown;
 }
 
+/** Messenger appearance and behaviour overrides. */
+export interface MessengerAttributes {
+  /** Launcher side. */
+  alignment?: "left" | "right";
+  /** Distance in px from the side of the browser window (desktop only). */
+  horizontal_padding?: number;
+  /** Distance in px from the bottom of the browser window (desktop only). */
+  vertical_padding?: number;
+  /** Hide the default launcher button. */
+  hide_default_launcher?: boolean;
+  /** Messenger header background colour: hex or rgb()/rgba(). */
+  background_color?: string;
+  /** Launcher and accent colour: hex or rgb()/rgba(). */
+  action_color?: string;
+  /** Header text colour: hex or rgb()/rgba(). */
+  header_text_color?: string;
+  /** One of the workspace's language codes, e.g. "fr". */
+  language_override?: string;
+}
+
+/** Messenger overrides to change with `updateMessenger()`. `null` removes an override. */
+export interface MessengerAttributeUpdate {
+  alignment?: "left" | "right" | null;
+  horizontal_padding?: number | null;
+  vertical_padding?: number | null;
+  hide_default_launcher?: boolean | null;
+  background_color?: string | null;
+  action_color?: string | null;
+  header_text_color?: string | null;
+  language_override?: string | null;
+}
+
 /** Options for `Gist()`: the workspace's app id plus the visitor's identity, if known. */
 export interface GistOptions extends GistUserTraits {
   /** The workspace's app id: the id in `gist.setAppId("...")` in the Gist install code. */
   app_id: string;
+  /** Messenger appearance and behaviour overrides. */
+  messenger?: MessengerAttributes;
   /** Your own id for a logged-in user. */
   user_id?: string | number;
 }
