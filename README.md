@@ -68,7 +68,7 @@ Gist({
 | `header_text_color` | `string` | Header text colour: hex or `rgb()`/`rgba()`. |
 | `language_override` | `string` | One of the workspace's language codes, e.g. `"fr"`. |
 
-Calling `Gist()` again sends `messenger` only when its keys or values change. To change the overrides later, use `updateMessenger()` (see [Methods](#methods)). Each call changes only the keys it names, and passing `null` for a key removes that override so the workspace setting applies again:
+Calling `Gist()` again sends `messenger` only when its keys or values change; removing a key from `messenger` removes that override (the SDK sends `null` for it). `updateMessenger()` (see [Methods](#methods)) changes only the keys it names, and passing `null` for a key removes that override so the workspace setting applies again:
 
 ```js
 import { updateMessenger } from "@gistplatform/messenger-js-sdk";

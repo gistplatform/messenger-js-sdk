@@ -121,6 +121,67 @@ describe("Gist()", () => {
     ]);
   });
 
+  it("removes a dropped messenger key with null on later queued calls", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#f00" } });
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#0f766e" } });
+
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([
+      ["chat", "config", { alignment: "left", action_color: "#f00" }],
+      ["chat", "config", { alignment: "left", action_color: null }],
+      ["chat", "config", { alignment: "left", action_color: "#0f766e" }],
+    ]);
+  });
+
+  it("removes a dropped messenger key with null on a booted widget", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#f00" } });
+    const client = bootWidget();
+    expect(client.chat).toHaveBeenCalledTimes(1);
+
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    expect(client.chat).toHaveBeenLastCalledWith("config", { alignment: "left", action_color: null });
+    expect(client.chat).toHaveBeenCalledTimes(2);
+
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    expect(client.chat).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes every messenger key when messenger becomes empty", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#f00" } });
+    const client = bootWidget();
+
+    Gist({ app_id: "abc123", messenger: {} });
+    expect(client.chat).toHaveBeenLastCalledWith("config", { alignment: null, action_color: null });
+  });
+
+  it("treats an undefined messenger key as removed", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#f00" } });
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: undefined } });
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([
+      ["chat", "config", { alignment: "left", action_color: "#f00" }],
+      ["chat", "config", { alignment: "left", action_color: null }],
+    ]);
+  });
+
+  it("treats messenger: null like an omitted messenger", () => {
+    const { Gist } = loadSdk();
+    expect(() => Gist({ app_id: "abc123", messenger: null as never })).not.toThrow();
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([]);
+
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    expect(() => Gist({ app_id: "abc123", messenger: null as never })).not.toThrow();
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([
+      ["chat", "config", { alignment: "left" }],
+    ]);
+  });
+
   it("re-sends changed messenger to a booted widget and skips equal or omitted ones", () => {
     const { Gist } = loadSdk();
     const first = { alignment: "left" as const };

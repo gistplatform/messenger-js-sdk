@@ -39,7 +39,8 @@ interface SdkState {
   // The last identity sent, so repeated Gist() calls (every render) don't
   // re-identify an unchanged visitor.
   identity?: string;
-  // The last messenger config sent, so repeated Gist() calls only resend a change.
+  // The last messenger attributes sent, so repeated Gist() calls only resend a
+  // change (with null for any key dropped from the new set).
   messenger?: MessengerAttributes;
   // No identify goes to the widget before this time (ms).
   identifyNotBefore: number;
@@ -84,6 +85,30 @@ const call = (method: string, ...args: unknown[]): void => {
 const chatCommand = (command: string, ...args: unknown[]): void => call("chat", command, ...args);
 
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
+
+// A fresh copy without undefined keys, so dropping a key (or setting it to
+// undefined) compares and stores the same as omitting it.
+const definedAttributes = (attributes: MessengerAttributes): MessengerAttributes => {
+  const defined: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value !== undefined) {
+      defined[key] = value;
+    }
+  }
+  return defined as MessengerAttributes;
+};
+
+// The widget merges each config call, so a key dropped from the new messenger
+// set needs an explicit null to remove the previous override.
+const configWithRemovals = (previous: MessengerAttributes | undefined, next: MessengerAttributes): Record<string, unknown> => {
+  const config: Record<string, unknown> = { ...next };
+  for (const key of Object.keys(previous ?? {})) {
+    if (next[key as keyof MessengerAttributes] === undefined) {
+      config[key] = null;
+    }
+  }
+  return config;
+};
 
 const sameAttributes = (a: MessengerAttributes, b: MessengerAttributes): boolean => {
   const aKeys = Object.keys(a);
@@ -163,9 +188,10 @@ export const Gist = (options: GistOptions): void => {
     console.warn("[Gist] Gist() needs an options object with an app_id.");
     return;
   }
-  const { app_id, user_id, messenger, ...traits } = options;
+  const { app_id, user_id, messenger: rawMessenger, ...traits } = options;
   const appId = app_id.trim();
   const current = state();
+  const messenger = rawMessenger == null ? undefined : definedAttributes(rawMessenger);
   if (current.appId === undefined) {
     const injected = loadWidget(appId, messenger);
     current.appId = appId;
@@ -173,14 +199,14 @@ export const Gist = (options: GistOptions): void => {
       if (!injected) {
         chatCommand("config", messenger);
       }
-      current.messenger = { ...messenger };
+      current.messenger = messenger;
     }
   } else if (current.appId !== appId) {
     console.warn(`[Gist] The Messenger is already loaded for app_id "${current.appId}"; reload the page to switch to "${appId}".`);
     return;
   } else if (messenger !== undefined && (current.messenger === undefined || !sameAttributes(current.messenger, messenger))) {
-    chatCommand("config", messenger);
-    current.messenger = { ...messenger };
+    chatCommand("config", configWithRemovals(current.messenger, messenger));
+    current.messenger = messenger;
   }
   if (!hasValue(user_id) && traits.email === undefined) {
     return; // An anonymous visitor.

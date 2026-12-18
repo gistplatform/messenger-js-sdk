@@ -3,7 +3,7 @@
 ## 1.1.0 (2026-12-18)
 
 ### Added
-- `messenger` option on `Gist()` and `updateMessenger(attributes)` to override Messenger alignment, padding, default launcher visibility, colours and language. Each call changes only the keys it names, and `null` removes an override.
+- `messenger` option on `Gist()` and `updateMessenger(attributes)` to override Messenger alignment, padding, default launcher visibility, colours and language. `Gist()`'s `messenger` describes the full desired set of overrides, so removing a key removes that override (the SDK sends `null` for it), while `updateMessenger()` changes only the keys it names; `null` removes an override.
 - `MessengerAttributes` and `MessengerAttributeUpdate` types.
 
 ## 1.0.0 (2026-12-18)
