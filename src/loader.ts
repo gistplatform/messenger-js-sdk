@@ -1,8 +1,10 @@
 // Loads the Gist widget the same way the install snippet does
 // (convertfox-ui index.html): a queue stub on window.gist, the widget script,
-// then setAppId and trackPageView. When the widget boots it replaces
-// window.gist with the real client and replays the queued calls in order, so
-// every SDK call made before that is kept, not dropped.
+// then setAppId, any messenger config and trackPageView. When the widget boots
+// it replaces window.gist with the real client and replays the queued calls in
+// order, so every SDK call made before that is kept, not dropped.
+
+import type { MessengerAttributes } from "./types.js";
 
 export const WIDGET_URL = "https://widget.getgist.com";
 export const SCRIPT_ID = "_gist_npm_loader";
@@ -80,10 +82,11 @@ const existingAppId = (client: GistClient): string | undefined => {
 };
 
 /**
- * Loads the widget for appId. When the page already loads Gist by other means
- * nothing is injected, and queued calls reach that widget.
+ * Loads the widget for appId, with any messenger config queued ahead of
+ * trackPageView. When the page already loads Gist by other means nothing is
+ * injected (returns false) and queued calls reach that widget.
  */
-export const loadWidget = (appId: string): void => {
+export const loadWidget = (appId: string, messenger?: MessengerAttributes): boolean => {
   const inject = shouldInjectWidget();
   const client = ensureClient();
   if (!inject) {
@@ -91,11 +94,17 @@ export const loadWidget = (appId: string): void => {
     if (otherAppId !== undefined && otherAppId !== appId) {
       console.warn(`[Gist] The page already loads the Messenger for app_id "${otherAppId}"; Gist({ app_id: "${appId}" }) uses that one.`);
     }
-    return;
+    return false;
   }
-  // setAppId and trackPageView go first, ahead of calls queued before Gist():
-  // the widget replays the queue in order, and only the first trackPageView.
-  (client as unknown as unknown[]).unshift(["setAppId", appId], ["trackPageView"]);
+  // setAppId, the messenger config and trackPageView go first, ahead of calls
+  // queued before Gist(): the widget replays the queue in order, and only the
+  // first trackPageView.
+  const start: unknown[][] = [["setAppId", appId]];
+  if (messenger !== undefined) {
+    start.push(["chat", "config", messenger]);
+  }
+  start.push(["trackPageView"]);
+  (client as unknown as unknown[]).unshift(...start);
   const script = document.createElement("script");
   script.id = SCRIPT_ID;
   script.src = WIDGET_URL;
@@ -104,4 +113,5 @@ export const loadWidget = (appId: string): void => {
     console.warn(`[Gist] The Messenger script failed to load from ${WIDGET_URL} (blocked or offline). Calls stay queued.`);
   });
   (document.head || document.getElementsByTagName("head")[0] || document.documentElement).appendChild(script);
+  return true;
 };

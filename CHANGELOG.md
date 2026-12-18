@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-18)
+
+### Added
+- `messenger` option on `Gist()` and `updateMessenger(attributes)` to override Messenger alignment, padding, default launcher visibility, colours and language. Each call changes only the keys it names, and `null` removes an override.
+- `MessengerAttributes` and `MessengerAttributeUpdate` types.
+
 ## 1.0.0 (2026-12-18)
 
 A rewrite that makes the SDK match the Gist widget's JavaScript API. See [Upgrading from 0.0.x](https://github.com/gistplatform/messenger-js-sdk#upgrading-from-00x).

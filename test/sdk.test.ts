@@ -90,6 +90,62 @@ describe("Gist()", () => {
     ]);
   });
 
+  it("queues messenger config between setAppId and trackPageView, ahead of earlier calls", () => {
+    const { Gist, open } = loadSdk();
+    open();
+    const messenger = { alignment: "left" as const, action_color: "#0f766e", hide_default_launcher: true };
+    Gist({ app_id: "abc123", messenger });
+
+    expect(queuedCalls()).toEqual([
+      ["setAppId", "abc123"],
+      ["chat", "config", messenger],
+      ["trackPageView"],
+      ["chat", "open"],
+    ]);
+  });
+
+  it("re-sends messenger only when it changes, and omitting it sends nothing", () => {
+    const { Gist } = loadSdk();
+    const first = { alignment: "left" as const, action_color: "#0f766e" };
+    Gist({ app_id: "abc123", messenger: first });
+    Gist({ app_id: "abc123", messenger: { alignment: "left", action_color: "#0f766e" } });
+    Gist({ app_id: "abc123" });
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([["chat", "config", first]]);
+
+    const changed = { alignment: "right" as const, action_color: "#0f766e" };
+    Gist({ app_id: "abc123", messenger: changed });
+    Gist({ app_id: "abc123", messenger: { ...changed } });
+    expect(queuedCalls().filter(([method]) => method === "chat")).toEqual([
+      ["chat", "config", first],
+      ["chat", "config", changed],
+    ]);
+  });
+
+  it("re-sends changed messenger to a booted widget and skips equal or omitted ones", () => {
+    const { Gist } = loadSdk();
+    const first = { alignment: "left" as const };
+    Gist({ app_id: "abc123", messenger: first });
+    const client = bootWidget();
+    expect(client.chat).toHaveBeenCalledTimes(1);
+
+    Gist({ app_id: "abc123", messenger: { ...first } });
+    Gist({ app_id: "abc123" });
+    expect(client.chat).toHaveBeenCalledTimes(1);
+
+    const changed = { alignment: "right" as const };
+    Gist({ app_id: "abc123", messenger: changed });
+    expect(client.chat).toHaveBeenLastCalledWith("config", changed);
+    expect(client.chat).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends messenger when a later Gist() call adds it", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123" });
+    const client = bootWidget();
+    Gist({ app_id: "abc123", messenger: { alignment: "left" } });
+    expect(client.chat).toHaveBeenCalledWith("config", { alignment: "left" });
+  });
+
   it("is safe to call on every render", () => {
     const { Gist } = loadSdk();
     Gist(user);
@@ -120,6 +176,18 @@ describe("Gist()", () => {
     Gist({ app_id: "abc123", email: "lead@example.com" });
 
     expect(queuedCalls()).toContainEqual(["identify", { email: "lead@example.com" }]);
+  });
+
+  it("does not pass messenger to identify", () => {
+    const { Gist } = loadSdk();
+    Gist({ ...user, messenger: { alignment: "left" } });
+
+    expect(queuedCalls()).toEqual([
+      ["setAppId", "abc123"],
+      ["chat", "config", { alignment: "left" }],
+      ["trackPageView"],
+      ["identify", 42, { email: "jo@example.com", name: "Jo" }],
+    ]);
   });
 
   it("leaves an anonymous visitor anonymous", () => {
@@ -193,6 +261,32 @@ describe("Gist()", () => {
       ["identify", 42, { email: "jo@example.com", name: "Jo" }],
       ["on", "gistChatReady", handler],
     ]);
+  });
+
+  it("sends messenger config to the page's existing install snippet", () => {
+    const snippetQueue: unknown[] = [["setAppId", "abc123"], ["trackPageView"]];
+    w.gist = snippetQueue;
+    const { Gist } = loadSdk();
+    const messenger = { alignment: "right" as const };
+    Gist({ app_id: "abc123", messenger });
+
+    expect(scripts()).toHaveLength(0);
+    expect(queuedCalls()).toEqual([
+      ["setAppId", "abc123"],
+      ["trackPageView"],
+      ["chat", "config", messenger],
+    ]);
+  });
+
+  it("sends messenger config to a widget already booted from the install snippet", () => {
+    const client = makeClient();
+    w.gist = client;
+    const { Gist } = loadSdk();
+    const messenger = { alignment: "left" as const };
+    Gist({ app_id: "abc123", messenger });
+
+    expect(scripts()).toHaveLength(0);
+    expect(client.chat).toHaveBeenCalledWith("config", messenger);
   });
 
   it("warns when the install snippet loads another app_id", () => {
@@ -287,6 +381,11 @@ describe("methods", () => {
     expect(client.trigger).toHaveBeenCalledWith("survey", 12);
   });
 
+  it("updateMessenger sends config through gist.chat", () => {
+    sdk.updateMessenger({ alignment: null, action_color: "#0f766e" });
+    expect(client.chat).toHaveBeenCalledWith("config", { alignment: null, action_color: "#0f766e" });
+  });
+
   it("track and trackEvent send gist.track with properties", () => {
     w.trackPageViewCalled = true;
     sdk.track("Signed up", { plan: "pro" });
@@ -369,6 +468,27 @@ describe("methods", () => {
   });
 });
 
+describe("outside the browser", () => {
+  it("updateMessenger does nothing and doesn't throw", () => {
+    let updateMessenger!: Sdk["updateMessenger"];
+    try {
+      jest.isolateModules(() => {
+        jest.doMock("../src/loader", () => ({
+          ...jest.requireActual("../src/loader"),
+          isBrowser: () => false,
+        }));
+        updateMessenger = require("../src/index").updateMessenger;
+      });
+      expect(() => updateMessenger({ alignment: null })).not.toThrow();
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(w.gist).toBeUndefined();
+    } finally {
+      jest.dontMock("../src/loader");
+    }
+  });
+});
+
 describe("events", () => {
   it("subscribes through gist.on with the widget's event names", () => {
     const sdk = loadSdk();
@@ -448,5 +568,18 @@ describe("events", () => {
     sdk.onChatReady(jest.fn());
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(client.off).not.toHaveBeenCalled();
+  });
+});
+
+describe("types", () => {
+  it("accepts messenger attributes and null updates, and rejects an invalid alignment", () => {
+    const check = (sdk: Sdk) => {
+      sdk.updateMessenger({ alignment: null });
+      sdk.updateMessenger({ alignment: "left", hide_default_launcher: null });
+      sdk.Gist({ app_id: "x", messenger: { alignment: "left", action_color: "#0f766e", hide_default_launcher: true } });
+      // @ts-expect-error alignment must be "left" or "right"
+      sdk.Gist({ app_id: "x", messenger: { alignment: "center" } });
+    };
+    expect(typeof check).toBe("function");
   });
 });

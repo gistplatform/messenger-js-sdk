@@ -4,6 +4,8 @@ import type {
   GistEventName,
   GistOptions,
   GistUserTraits,
+  MessengerAttributes,
+  MessengerAttributeUpdate,
   MessengerLayout,
   MessengerRoute,
   TriggerType,
@@ -18,6 +20,8 @@ export type {
   GistOptions,
   GistUserTraits,
   InitType,
+  MessengerAttributes,
+  MessengerAttributeUpdate,
   MessengerLayout,
   MessengerRoute,
   TriggerType,
@@ -35,6 +39,8 @@ interface SdkState {
   // The last identity sent, so repeated Gist() calls (every render) don't
   // re-identify an unchanged visitor.
   identity?: string;
+  // The last messenger config sent, so repeated Gist() calls only resend a change.
+  messenger?: MessengerAttributes;
   // No identify goes to the widget before this time (ms).
   identifyNotBefore: number;
   pendingIdentify?: ReturnType<typeof setTimeout>;
@@ -78,6 +84,15 @@ const call = (method: string, ...args: unknown[]): void => {
 const chatCommand = (command: string, ...args: unknown[]): void => call("chat", command, ...args);
 
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
+
+const sameAttributes = (a: MessengerAttributes, b: MessengerAttributes): boolean => {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  return (
+    aKeys.length === bKeys.length &&
+    aKeys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && a[key as keyof MessengerAttributes] === b[key as keyof MessengerAttributes])
+  );
+};
 
 // A stable key for a visitor's identity: undefined traits are dropped and keys
 // sorted, so the same visitor gives the same key on every render.
@@ -148,15 +163,24 @@ export const Gist = (options: GistOptions): void => {
     console.warn("[Gist] Gist() needs an options object with an app_id.");
     return;
   }
-  const { app_id, user_id, ...traits } = options;
+  const { app_id, user_id, messenger, ...traits } = options;
   const appId = app_id.trim();
   const current = state();
   if (current.appId === undefined) {
-    loadWidget(appId);
+    const injected = loadWidget(appId, messenger);
     current.appId = appId;
+    if (messenger !== undefined) {
+      if (!injected) {
+        chatCommand("config", messenger);
+      }
+      current.messenger = { ...messenger };
+    }
   } else if (current.appId !== appId) {
     console.warn(`[Gist] The Messenger is already loaded for app_id "${current.appId}"; reload the page to switch to "${appId}".`);
     return;
+  } else if (messenger !== undefined && (current.messenger === undefined || !sameAttributes(current.messenger, messenger))) {
+    chatCommand("config", messenger);
+    current.messenger = { ...messenger };
   }
   if (!hasValue(user_id) && traits.email === undefined) {
     return; // An anonymous visitor.
@@ -227,6 +251,13 @@ export const shutdown = (): void => {
   current.identifyNotBefore = Math.max(current.identifyNotBefore, Date.now() + IDENTIFY_GAP_MS);
   chatCommand("shutdown");
 };
+
+/**
+ * Changes Messenger appearance and behaviour overrides. Each call changes only
+ * the keys it names; a `null` value removes an override. The widget validates
+ * and warns about invalid values.
+ */
+export const updateMessenger = (attributes: MessengerAttributeUpdate): void => chatCommand("config", attributes);
 
 /** Hides the whole Messenger, launcher included. */
 export const hide = (): void => chatCommand("hide");

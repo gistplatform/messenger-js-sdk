@@ -38,6 +38,46 @@ Gist({
 
 `Gist()` can be called again on every render or route change. The widget script is added once, and the visitor is identified again only when their details change.
 
+### Messenger options
+
+Pass `messenger` to `Gist()` to override the Messenger's appearance and behaviour. Every key is optional:
+
+```js
+Gist({
+  app_id: "YOUR_APP_ID",
+  user_id: user.id,
+  email: user.email,
+  name: user.name,
+  messenger: {
+    alignment: "left",
+    action_color: "#0f766e",
+    header_text_color: "#ffffff",
+    language_override: "fr",
+  },
+});
+```
+
+| Key | Type | What it changes |
+| --- | --- | --- |
+| `alignment` | `"left"` \| `"right"` | Launcher side. |
+| `horizontal_padding` | `number` | Distance in px from the side of the window (desktop only). |
+| `vertical_padding` | `number` | Distance in px from the bottom of the window (desktop only). |
+| `hide_default_launcher` | `boolean` | Hides the default launcher button. |
+| `background_color` | `string` | Messenger header background colour: hex or `rgb()`/`rgba()`. |
+| `action_color` | `string` | Launcher and accent colour: hex or `rgb()`/`rgba()`. |
+| `header_text_color` | `string` | Header text colour: hex or `rgb()`/`rgba()`. |
+| `language_override` | `string` | One of the workspace's language codes, e.g. `"fr"`. |
+
+Calling `Gist()` again sends `messenger` only when its keys or values change. To change the overrides later, use `updateMessenger()` (see [Methods](#methods)). Each call changes only the keys it names, and passing `null` for a key removes that override so the workspace setting applies again:
+
+```js
+import { updateMessenger } from "@gistplatform/messenger-js-sdk";
+
+updateMessenger({ alignment: null, action_color: "#0f766e" });
+```
+
+The widget validates the values and ignores invalid ones with a console warning.
+
 ### React and Next.js
 
 ```jsx
@@ -134,6 +174,7 @@ All functions are named exports. You can call them before the widget has finishe
 | `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. `traits.email` is required. Prefer passing the user to `Gist()`, which skips repeat calls. |
 | `track(eventName, properties?)` | Records a custom event. `trackEvent` is an alias. |
 | `trackPageView()` | Records a page view; call it on client-side route changes. |
+| `updateMessenger(attributes)` | Changes Messenger appearance and behaviour overrides; pass `null` for a key to remove it. See [Messenger options](#messenger-options). |
 | `shutdown()` | Logs the visitor out of the Messenger (see above). |
 | `open()` / `close()` | Opens or closes the Messenger panel. |
 | `show()` / `hide()` | Shows or hides the whole Messenger, launcher included. |
@@ -195,7 +236,15 @@ useEffect(() => onUnreadCountChange(({ count }) => setUnread(count)), []);
 Types are included. The useful ones:
 
 ```ts
-import type { GistOptions, GistEventName, GistEventMap, MessengerRoute, TriggerType } from "@gistplatform/messenger-js-sdk";
+import type {
+  GistOptions,
+  GistEventName,
+  GistEventMap,
+  MessengerAttributes,
+  MessengerAttributeUpdate,
+  MessengerRoute,
+  TriggerType,
+} from "@gistplatform/messenger-js-sdk";
 ```
 
 `on` is typed by event name, so `on("onGistUnreadCountChange", ({ count }) => ...)` knows `count` is a number.
