@@ -148,7 +148,7 @@ router.afterEach(() => trackPageView());
 
 ## Identifying users
 
-- `email` is required to identify a user. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
+- `email` is required unless you supply a signed JWT. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
 - Additional traits you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
 - If identity verification is on for your workspace, send either the existing `user_hash` HMAC or a [signed JWT](#signed-identity-with-a-jwt) as `user_jwt`. Sending both fails.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
@@ -188,13 +188,17 @@ function signIdentity(account) {
 Return the token to that account's browser over HTTPS. Use one of these calls with the updated Gist widget.
 
 ```js
-Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jwt: token });
+Gist({ app_id: appId, user_jwt: token });
 
 // Or with the install snippet
-gist.identify(String(account.id), { email: account.email, user_jwt: token });
+gist.identify({ user_jwt: token });
 ```
 
-The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. Email must match exactly. If you omit the ID from the call, Gist uses the signed ID. Other contact traits remain unsigned. Expiration limits new identify requests. Call `shutdown()` to end the browser session on logout.
+The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. Any ID and email passed separately must match the token. Sign standard properties such as `name` and `phone` at the top level and custom properties in `custom_attributes` (for example `{ plan: "Pro" }`). Signed values take precedence. Protected properties ignore unsigned updates, including those sent with HMAC.
+
+For a dashboard-issued signing key, pass the issued secret directly as the second argument to `jwt.sign` and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. This puts the key ID in the `kid` header. Switch all servers before revoking the old key. Revocation also ends sessions using that key.
+
+Token expiration limits new sign-ins. Verified browser sessions last seven days by default, configurable in workspace settings. Call `shutdown()` before changing accounts. A conflicting identity is rejected until the current session ends.
 
 Existing HMAC clients can keep working during rollout. Enable identity verification in the workspace to require credentials on direct identify calls. Deploy the backend and widget support before sending tokens. Older widgets may save unknown traits as contact properties.
 
@@ -205,7 +209,7 @@ All functions are named exports. You can call them before the widget has finishe
 | Function | What it does |
 | --- | --- |
 | `Gist(options)` | Loads the Messenger and identifies the user. Also the default export. |
-| `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. `traits.email` is required. Prefer passing the user to `Gist()`, which skips repeat calls. |
+| `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. Supply `traits.email` or `traits.user_jwt`. Prefer passing the user to `Gist()`, which skips repeat calls. |
 | `track(eventName, properties?)` | Records a custom event. `trackEvent` is an alias. |
 | `trackPageView()` | Records a page view; call it on client-side route changes. |
 | `updateMessenger(attributes)` | Changes Messenger appearance and behaviour overrides; pass `null` for a key to remove it. See [Messenger options](#messenger-options). |

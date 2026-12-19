@@ -154,7 +154,7 @@ const sendIdentify = (userId: string | number | undefined, traits: GistUserTrait
   if (!isBrowser()) {
     return;
   }
-  if (typeof traits.email !== "string" || traits.email.trim() === "") {
+  if (traits.user_jwt === undefined && (typeof traits.email !== "string" || traits.email.trim() === "")) {
     console.warn("[Gist] identify needs an email; the visitor stays anonymous.");
     return;
   }
@@ -208,7 +208,7 @@ export const Gist = (options: GistOptions): void => {
     chatCommand("config", configWithRemovals(current.messenger, messenger));
     current.messenger = messenger;
   }
-  if (!hasValue(user_id) && traits.email === undefined) {
+  if (!hasValue(user_id) && traits.email === undefined && traits.user_jwt === undefined) {
     return; // An anonymous visitor.
   }
   const key = identityKey(user_id, traits);
@@ -222,7 +222,7 @@ export const Gist = (options: GistOptions): void => {
 export default Gist;
 
 /**
- * Identifies the visitor as a known contact. `traits.email` is required.
+ * Identifies the visitor as a known contact. Supply `traits.email` or a signed `user_jwt`.
  * Prefer passing the user to `Gist()`, which skips repeat calls.
  */
 export function identify(traits: GistUserTraits): void;

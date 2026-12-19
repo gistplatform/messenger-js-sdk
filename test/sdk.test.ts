@@ -232,6 +232,12 @@ describe("Gist()", () => {
     ]);
   });
 
+  it("identifies with a server-issued JWT alone", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", user_jwt: "signed" });
+    expect(queuedCalls()).toContainEqual(["identify", { user_jwt: "signed" }]);
+  });
+
   it("identifies by email alone when there is no user_id", () => {
     const { Gist } = loadSdk();
     Gist({ app_id: "abc123", email: "lead@example.com" });
