@@ -149,8 +149,8 @@ router.afterEach(() => trackPageView());
 ## Identifying users
 
 - `email` is required to identify a user. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
-- Every other key you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
-- If identity verification is on for your workspace, pass the HMAC your server computes as `user_hash`.
+- Every other trait you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
+- If identity verification is on for your workspace, send either the existing `user_hash` HMAC or a [signed JWT](#signed-identity-with-a-jwt) as `user_jwt`. Sending both fails.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
 - The widget ignores an identify call made within 3 seconds of the previous one, so the SDK holds a later call until then and sends only the newest. `shutdown()` cancels a held call.
 - `Gist()` loads one workspace per page. Calling it with a different `app_id` logs a warning; reload the page to switch workspaces. If the page also has the Gist install snippet, the SDK uses that widget instead of loading a second one (and warns if its app id differs).
@@ -163,6 +163,42 @@ async function logOut() {
   shutdown();
 }
 ```
+
+### Signed identity with a JWT
+
+Generate a fresh token on your server using the authenticated account's stable ID and email. Keep your workspace identity verification secret on the server. Derive the HS256 key from the exact secret text, including any padding. Use the raw 32-byte digest.
+
+```js
+// Node.js server, using jsonwebtoken
+import { createHash } from "node:crypto";
+import jwt from "jsonwebtoken";
+
+function signIdentity(account) {
+  const secret = process.env.GIST_IDENTITY_SECRET;
+  if (!secret) throw new Error("Missing Gist identity secret");
+  const key = createHash("sha256").update("gist:identify:jwt:v1:" + secret).digest();
+  return jwt.sign(
+    { user_id: String(account.id), email: account.email },
+    key,
+    { algorithm: "HS256", expiresIn: "15m" }
+  );
+}
+```
+
+Only sign an email address you have verified. The token gives access to that contact's conversations.
+
+Return the token to that account's browser over HTTPS, then make one of these calls. Fetch it once per page load or login and reuse it in later `Gist()` calls: a new token identifies the visitor again.
+
+```js
+Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jwt: token });
+
+// Or with the install snippet
+gist.identify(String(account.id), { email: account.email, user_jwt: token });
+```
+
+The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. The email in the call must be the one in the token; letter case doesn't matter. If you omit the ID from the call, Gist uses the signed ID. Other contact traits remain unsigned. Expiration limits new identify requests. Call `shutdown()` to end the browser session on logout.
+
+Sites that send `user_hash` keep working. Turn on identity verification in your workspace to require a JWT or an HMAC on identify calls.
 
 ## Methods
 

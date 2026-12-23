@@ -1,12 +1,14 @@
 /**
  * Visitor traits sent with `identify`. `email` is required by Gist to identify
- * a visitor; every other key is stored as a contact property.
+ * a visitor; keys other than credentials are stored as contact properties.
  */
 export interface GistUserTraits {
   email?: string;
   name?: string;
   /** HMAC of the user id or email, when identity verification is on for the workspace. */
   user_hash?: string;
+  /** Short-lived signed identity token. Send instead of user_hash. */
+  user_jwt?: string;
   [trait: string]: unknown;
 }
 
