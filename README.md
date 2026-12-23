@@ -149,7 +149,7 @@ router.afterEach(() => trackPageView());
 ## Identifying users
 
 - `email` is required to identify a user. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
-- Additional traits you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
+- Every other trait you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
 - If identity verification is on for your workspace, send either the existing `user_hash` HMAC or a [signed JWT](#signed-identity-with-a-jwt) as `user_jwt`. Sending both fails.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
 - The widget ignores an identify call made within 3 seconds of the previous one, so the SDK holds a later call until then and sends only the newest. `shutdown()` cancels a held call.
@@ -185,7 +185,9 @@ function signIdentity(account) {
 }
 ```
 
-Return the token to that account's browser over HTTPS. Use one of these calls with the updated Gist widget.
+Only sign an email address you have verified. The token gives access to that contact's conversations.
+
+Return the token to that account's browser over HTTPS, then make one of these calls.
 
 ```js
 Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jwt: token });
@@ -194,9 +196,9 @@ Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jw
 gist.identify(String(account.id), { email: account.email, user_jwt: token });
 ```
 
-The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. Email must match exactly. If you omit the ID from the call, Gist uses the signed ID. Other contact traits remain unsigned. Expiration limits new identify requests. Call `shutdown()` to end the browser session on logout.
+The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. The email in the call must be the one in the token; letter case doesn't matter. If you omit the ID from the call, Gist uses the signed ID. Other contact traits remain unsigned. Expiration limits new identify requests. Call `shutdown()` to end the browser session on logout.
 
-Existing HMAC clients can keep working during rollout. Enable identity verification in the workspace to require credentials on direct identify calls. Deploy the backend and widget support before sending tokens. Older widgets may save unknown traits as contact properties.
+Sites that send `user_hash` keep working. Turn on identity verification in your workspace to require a JWT or an HMAC on identify calls.
 
 ## Methods
 
