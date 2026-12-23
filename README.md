@@ -187,7 +187,7 @@ function signIdentity(account) {
 
 Only sign an email address you have verified. The token gives access to that contact's conversations.
 
-Return the token to that account's browser over HTTPS, then make one of these calls.
+Return the token to that account's browser over HTTPS, then make one of these calls. Fetch it once per page load or login and reuse it in later `Gist()` calls: a new token identifies the visitor again.
 
 ```js
 Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jwt: token });
