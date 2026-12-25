@@ -198,11 +198,11 @@ gist.identify({ user_jwt: token });
 
 The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. You don't need to pass the ID and email separately. If you do, they must match the token; letter case in the email doesn't matter.
 
-**Contact properties.** You can sign them too: standard ones such as `name` and `phone` at the top level, and your own in `custom_attributes` (for example `{ plan: "Pro" }`). A signed value wins over the same trait in the call. If your workspace protects a property, a call from the browser can change it only with a signed value.
+**Contact properties.** You can sign them too: standard ones such as `name` and `phone` at the top level, and your own in `custom_attributes` (for example `{ plan: "Pro" }`). A signed value wins over the same trait in the call. If your workspace protects a property, an identify call can change it only with a signed value.
 
 **Signing keys.** With a key created in your workspace settings, pass its secret to `jwt.sign` as it is, without the SHA-256 step, and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. To replace a key, switch all your servers to the new one before you revoke the old one. Revoking a key ends the sessions it started.
 
-**Sessions.** `exp` limits how long a token can sign someone in, not how long they stay signed in. A visitor signed in with a JWT stays signed in until 7 days without activity, unless your workspace settings say otherwise. Call `shutdown()` when they log out.
+**Sessions.** `exp` limits how long a token can sign someone in, not how long they stay signed in. A visitor signed in with a JWT stays signed in until 7 days without activity, unless your workspace settings say otherwise. After a session ends, pass a new token to sign them in again. Call `shutdown()` when they log out.
 
 Sites that send `user_hash` keep working. Turn on identity verification in your workspace to require a JWT or an HMAC on identify calls.
 
