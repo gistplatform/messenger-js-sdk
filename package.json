@@ -1,6 +1,6 @@
 {
   "name": "@gistplatform/messenger-js-sdk",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Load and control the Gist Messenger from React, Angular, Vue, Ember or any web app",
   "keywords": [
     "gist",

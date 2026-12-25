@@ -148,8 +148,8 @@ router.afterEach(() => trackPageView());
 
 ## Identifying users
 
-- `email` is required unless you supply a signed JWT. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
-- Additional traits you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
+- `email` is required unless you pass a [signed JWT](#signed-identity-with-a-jwt). With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
+- Every other trait you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
 - If identity verification is on for your workspace, send either the existing `user_hash` HMAC or a [signed JWT](#signed-identity-with-a-jwt) as `user_jwt`. Sending both fails.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
 - The widget ignores an identify call made within 3 seconds of the previous one, so the SDK holds a later call until then and sends only the newest. `shutdown()` cancels a held call.
@@ -185,7 +185,9 @@ function signIdentity(account) {
 }
 ```
 
-Return the token to that account's browser over HTTPS. Use one of these calls with the updated Gist widget.
+Only sign an email address you have verified. The token gives access to that contact's conversations.
+
+Return the token to that account's browser over HTTPS, then make one of these calls. Fetch it once per page load or login and reuse it in later `Gist()` calls: a new token identifies the visitor again.
 
 ```js
 Gist({ app_id: appId, user_jwt: token });
@@ -194,13 +196,15 @@ Gist({ app_id: appId, user_jwt: token });
 gist.identify({ user_jwt: token });
 ```
 
-The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. Any ID and email passed separately must match the token. Sign standard properties such as `name` and `phone` at the top level and custom properties in `custom_attributes` (for example `{ plan: "Pro" }`). Signed values take precedence. Protected properties ignore unsigned updates, including those sent with HMAC.
+The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. You don't need to pass the ID and email separately. If you do, they must match the token; letter case in the email doesn't matter.
 
-For a dashboard-issued signing key, pass the issued secret directly as the second argument to `jwt.sign` and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. This puts the key ID in the `kid` header. Switch all servers before revoking the old key. Revocation also ends sessions using that key.
+**Contact properties.** You can sign them too: standard ones such as `name` and `phone` at the top level, and your own in `custom_attributes` (for example `{ plan: "Pro" }`). A signed value wins over the same trait in the call. If your workspace protects a property, a call from the browser can change it only with a signed value.
 
-Token expiration limits new sign-ins. Verified browser sessions last seven days by default, configurable in workspace settings. Call `shutdown()` before changing accounts. A conflicting identity is rejected until the current session ends.
+**Signing keys.** With a key created in your workspace settings, pass its secret to `jwt.sign` as it is, without the SHA-256 step, and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. To replace a key, switch all your servers to the new one before you revoke the old one. Revoking a key ends the sessions it started.
 
-Existing HMAC clients can keep working during rollout. Enable identity verification in the workspace to require credentials on direct identify calls. Deploy the backend and widget support before sending tokens. Older widgets may save unknown traits as contact properties.
+**Sessions.** `exp` limits how long a token can sign someone in, not how long they stay signed in. A visitor signed in with a JWT stays signed in until 7 days without activity, unless your workspace settings say otherwise. Call `shutdown()` when they log out.
+
+Sites that send `user_hash` keep working. Turn on identity verification in your workspace to require a JWT or an HMAC on identify calls.
 
 ## Methods
 

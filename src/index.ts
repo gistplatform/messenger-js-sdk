@@ -154,8 +154,8 @@ const sendIdentify = (userId: string | number | undefined, traits: GistUserTrait
   if (!isBrowser()) {
     return;
   }
-  if (traits.user_jwt === undefined && (typeof traits.email !== "string" || traits.email.trim() === "")) {
-    console.warn("[Gist] identify needs an email; the visitor stays anonymous.");
+  if (!hasValue(traits.user_jwt) && (typeof traits.email !== "string" || traits.email.trim() === "")) {
+    console.warn("[Gist] identify needs an email or a user_jwt; the visitor stays anonymous.");
     return;
   }
   const current = state();
@@ -208,7 +208,7 @@ export const Gist = (options: GistOptions): void => {
     chatCommand("config", configWithRemovals(current.messenger, messenger));
     current.messenger = messenger;
   }
-  if (!hasValue(user_id) && traits.email === undefined && traits.user_jwt === undefined) {
+  if (!hasValue(user_id) && traits.email === undefined && !hasValue(traits.user_jwt)) {
     return; // An anonymous visitor.
   }
   const key = identityKey(user_id, traits);

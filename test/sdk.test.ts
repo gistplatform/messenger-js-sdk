@@ -238,6 +238,18 @@ describe("Gist()", () => {
     expect(queuedCalls()).toContainEqual(["identify", { user_jwt: "signed" }]);
   });
 
+  it.each([undefined, null, ""])("keeps the visitor anonymous when the only credential is an empty token (%p)", (token) => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", user_jwt: token as string | undefined });
+    expect(queuedCalls().map(([name]) => name)).not.toContain("identify");
+  });
+
+  it("identifies with a token alone through identify()", () => {
+    const { identify } = loadSdk();
+    identify({ user_jwt: "signed" });
+    expect(queuedCalls()).toContainEqual(["identify", { user_jwt: "signed" }]);
+  });
+
   it("identifies by email alone when there is no user_id", () => {
     const { Gist } = loadSdk();
     Gist({ app_id: "abc123", email: "lead@example.com" });
