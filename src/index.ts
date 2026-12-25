@@ -86,6 +86,10 @@ const chatCommand = (command: string, ...args: unknown[]): void => call("chat", 
 
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
 
+// Gist refuses an identify call with an empty token. Sending the email without it
+// would be an unsigned sign-in the site didn't ask for.
+const isEmptyToken = (traits: GistUserTraits): boolean => traits.user_jwt !== undefined && !hasValue(traits.user_jwt);
+
 // A fresh copy without undefined keys, so dropping a key (or setting it to
 // undefined) compares and stores the same as omitting it.
 const definedAttributes = (attributes: MessengerAttributes): MessengerAttributes => {
@@ -154,8 +158,12 @@ const sendIdentify = (userId: string | number | undefined, traits: GistUserTrait
   if (!isBrowser()) {
     return;
   }
-  if (typeof traits.email !== "string" || traits.email.trim() === "") {
-    console.warn("[Gist] identify needs an email; the visitor stays anonymous.");
+  if (isEmptyToken(traits)) {
+    console.warn("[Gist] user_jwt is empty; the visitor stays anonymous.");
+    return;
+  }
+  if (traits.user_jwt === undefined && (typeof traits.email !== "string" || traits.email.trim() === "")) {
+    console.warn("[Gist] identify needs an email or a user_jwt; the visitor stays anonymous.");
     return;
   }
   const current = state();
@@ -208,8 +216,9 @@ export const Gist = (options: GistOptions): void => {
     chatCommand("config", configWithRemovals(current.messenger, messenger));
     current.messenger = messenger;
   }
-  if (!hasValue(user_id) && traits.email === undefined) {
-    return; // An anonymous visitor.
+  // An anonymous visitor, or one whose token hasn't arrived yet.
+  if (isEmptyToken(traits) || (!hasValue(user_id) && traits.email === undefined && traits.user_jwt === undefined)) {
+    return;
   }
   const key = identityKey(user_id, traits);
   if (key !== undefined && key === current.identity) {
@@ -222,7 +231,7 @@ export const Gist = (options: GistOptions): void => {
 export default Gist;
 
 /**
- * Identifies the visitor as a known contact. `traits.email` is required.
+ * Identifies the visitor as a known contact. Supply `traits.email` or a signed `user_jwt`.
  * Prefer passing the user to `Gist()`, which skips repeat calls.
  */
 export function identify(traits: GistUserTraits): void;

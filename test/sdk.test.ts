@@ -232,6 +232,39 @@ describe("Gist()", () => {
     ]);
   });
 
+  it("identifies with a server-issued JWT alone", () => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", user_jwt: "signed" });
+    expect(queuedCalls()).toContainEqual(["identify", { user_jwt: "signed" }]);
+  });
+
+  it.each([null, ""])("waits for the token when it is still empty next to an email (%p)", (token) => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", email: "a@example.com", user_jwt: token as string });
+    expect(queuedCalls().map(([name]) => name)).not.toContain("identify");
+    Gist({ app_id: "abc123", email: "a@example.com", user_jwt: "signed" });
+    expect(queuedCalls()).toContainEqual(["identify", { email: "a@example.com", user_jwt: "signed" }]);
+  });
+
+  it("warns and sends nothing when identify() gets an empty token", () => {
+    const { identify } = loadSdk();
+    identify({ email: "a@example.com", user_jwt: "" });
+    expect(w.gist).toBeUndefined();
+    expect(warn.mock.calls[0][0]).toMatch(/user_jwt is empty/);
+  });
+
+  it.each([undefined, null, ""])("keeps the visitor anonymous when the only credential is an empty token (%p)", (token) => {
+    const { Gist } = loadSdk();
+    Gist({ app_id: "abc123", user_jwt: token as string | undefined });
+    expect(queuedCalls().map(([name]) => name)).not.toContain("identify");
+  });
+
+  it("identifies with a token alone through identify()", () => {
+    const { identify } = loadSdk();
+    identify({ user_jwt: "signed" });
+    expect(queuedCalls()).toContainEqual(["identify", { user_jwt: "signed" }]);
+  });
+
   it("identifies by email alone when there is no user_id", () => {
     const { Gist } = loadSdk();
     Gist({ app_id: "abc123", email: "lead@example.com" });

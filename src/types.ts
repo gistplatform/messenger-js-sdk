@@ -1,5 +1,5 @@
 /**
- * Visitor traits sent with `identify`. `email` is required by Gist to identify
+ * Visitor traits sent with `identify`. Supply `email` or `user_jwt` to identify
  * a visitor; keys other than credentials are stored as contact properties.
  */
 export interface GistUserTraits {

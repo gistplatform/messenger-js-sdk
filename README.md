@@ -148,7 +148,7 @@ router.afterEach(() => trackPageView());
 
 ## Identifying users
 
-- `email` is required to identify a user. With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
+- `email` is required unless you pass a [signed JWT](#signed-identity-with-a-jwt). With only a `user_id`, the SDK logs a warning and the visitor stays anonymous.
 - Every other trait you pass to `Gist()` (for example `name`, `phone`, `created_at`, `plan`) is saved as a contact property.
 - If identity verification is on for your workspace, send either the existing `user_hash` HMAC or a [signed JWT](#signed-identity-with-a-jwt) as `user_jwt`. Sending both fails.
 - **Call `shutdown()` when the user logs out.** It clears their conversations and Gist cookies on the device, so the next person on the computer doesn't see them. Call `Gist()` again with the next user's details after they log in.
@@ -190,13 +190,19 @@ Only sign an email address you have verified. The token gives access to that con
 Return the token to that account's browser over HTTPS, then make one of these calls. Fetch it once per page load or login and reuse it in later `Gist()` calls: a new token identifies the visitor again.
 
 ```js
-Gist({ app_id: appId, user_id: String(account.id), email: account.email, user_jwt: token });
+Gist({ app_id: appId, user_jwt: token });
 
 // Or with the install snippet
-gist.identify(String(account.id), { email: account.email, user_jwt: token });
+gist.identify({ user_jwt: token });
 ```
 
-The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. The email in the call must be the one in the token; letter case doesn't matter. If you omit the ID from the call, Gist uses the signed ID. Other contact traits remain unsigned. Expiration limits new identify requests. Call `shutdown()` to end the browser session on logout.
+The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. You don't need to pass the ID and email separately. If you do, they must match the token; letter case in the email doesn't matter.
+
+**Contact properties.** You can sign them too, in `custom_attributes` (for example `{ plan: "Pro" }`). `name`, `phone`, `company` and `job_title` also work at the top level. A signed value wins over the same trait in the call. If your workspace protects a property, an identify call can change it only with a signed value.
+
+**Signing keys.** With a key created in your workspace settings, pass its secret to `jwt.sign` as it is, without the SHA-256 step, and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. To replace a key, switch all your servers to the new one before you revoke the old one. Revoking a key ends the sessions it started.
+
+**Sessions.** `exp` limits how long a token can sign someone in, not how long they stay signed in. A visitor signed in with a JWT stays signed in until 7 days without activity, unless your workspace settings say otherwise. After a session ends, pass a new token to sign them in again. Call `shutdown()` when they log out.
 
 Sites that send `user_hash` keep working. Turn on identity verification in your workspace to require a JWT or an HMAC on identify calls.
 
@@ -207,7 +213,7 @@ All functions are named exports. You can call them before the widget has finishe
 | Function | What it does |
 | --- | --- |
 | `Gist(options)` | Loads the Messenger and identifies the user. Also the default export. |
-| `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. `traits.email` is required. Prefer passing the user to `Gist()`, which skips repeat calls. |
+| `identify(userId, traits)` / `identify(traits)` | Identifies the visitor. Supply `traits.email` or `traits.user_jwt`. Prefer passing the user to `Gist()`, which skips repeat calls. |
 | `track(eventName, properties?)` | Records a custom event. `trackEvent` is an alias. |
 | `trackPageView()` | Records a page view; call it on client-side route changes. |
 | `updateMessenger(attributes)` | Changes Messenger appearance and behaviour overrides; pass `null` for a key to remove it. See [Messenger options](#messenger-options). |

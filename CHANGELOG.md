@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (2026-12-27)
+
+### Added
+- `user_jwt`: identify a visitor with a token signed on your server. The token alone is enough; `email` and `user_id` are optional next to it. See [Signed identity with a JWT](https://github.com/gistplatform/messenger-js-sdk#signed-identity-with-a-jwt).
+
+### Fixed
+- Nothing is sent while `user_jwt` is `null` or empty, for example before your token has loaded.
+
 ## 1.1.0 (2026-12-18)
 
 ### Added
