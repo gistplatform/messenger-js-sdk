@@ -198,7 +198,7 @@ gist.identify({ user_jwt: token });
 
 The JWT must include `user_id`, `email` and a future `exp` in Unix seconds. You don't need to pass the ID and email separately. If you do, they must match the token; letter case in the email doesn't matter.
 
-**Contact properties.** You can sign them too: standard ones such as `name` and `phone` at the top level, and your own in `custom_attributes` (for example `{ plan: "Pro" }`). A signed value wins over the same trait in the call. If your workspace protects a property, an identify call can change it only with a signed value.
+**Contact properties.** You can sign them too, in `custom_attributes` (for example `{ plan: "Pro" }`). `name`, `phone`, `company` and `job_title` also work at the top level. A signed value wins over the same trait in the call. If your workspace protects a property, an identify call can change it only with a signed value.
 
 **Signing keys.** With a key created in your workspace settings, pass its secret to `jwt.sign` as it is, without the SHA-256 step, and add `keyid: process.env.GIST_JWT_KEY_ID` to the options. To replace a key, switch all your servers to the new one before you revoke the old one. Revoking a key ends the sessions it started.
 
